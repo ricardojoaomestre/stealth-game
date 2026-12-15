@@ -12,7 +12,7 @@ export const INSIDE_CORNER_WALLS = [
   { x: 0, y: 280, w: 320, h: 40 },
 ];
 
-/** Segment from SPAWN toward the patrol aisle; geometry mirrors `level.js`. */
+/** Static patrol aisle geometry for movement and line-of-sight regressions. */
 export const LEVEL_WALLS = [
   { x: 450, y: 180, w: 40, h: 260 },
   { x: 450, y: 520, w: 260, h: 40 },

@@ -1,9 +1,15 @@
 import { MOVEMENT } from '../config.js';
+import { missionEnded, stealthRating } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
 
 function badge(element, text, tone = '') {
   if (element.textContent !== text) element.textContent = text;
   if (element.dataset.tone !== tone) element.dataset.tone = tone;
+}
+
+function formatElapsed(seconds) {
+  const whole = Math.floor(seconds + 1e-9);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
 export function createHud(root = document) {
@@ -19,6 +25,13 @@ export function createHud(root = document) {
   const suppressor = byId('btn-suppressor');
   const menu = byId('menu-toggle');
   const drawer = byId('controls-drawer');
+  const objective = byId('mission-status');
+  const summary = byId('mission-summary');
+  const title = byId('summary-title');
+  const rating = byId('summary-rating');
+  const shots = byId('summary-shots');
+  const takedowns = byId('summary-takedowns');
+  const time = byId('summary-time');
 
   function showDrawer(open) {
     drawer.hidden = !open;
@@ -26,18 +39,37 @@ export function createHud(root = document) {
   }
 
   menu.addEventListener('click', () => showDrawer(drawer.hidden));
+  summary.addEventListener('cancel', event => event.preventDefault());
   root.addEventListener('keydown', event => {
     if (event.code !== 'Escape' || drawer.hidden) return;
     showDrawer(false);
     menu.focus();
   });
 
+  function updateSummary(mission) {
+    if (!missionEnded(mission)) {
+      if (summary.open) {
+        summary.close();
+        byId('game').focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (summary.open) return;
+    showDrawer(false);
+    title.textContent = mission.phase === 'COMPLETE' ? 'Mission complete' : 'Mission compromised';
+    rating.textContent = stealthRating(mission.metrics);
+    shots.textContent = String(mission.metrics.shotsFired);
+    takedowns.textContent = String(mission.metrics.takedowns);
+    time.textContent = formatElapsed(mission.elapsed);
+    summary.showModal();
+  }
+
   return {
     closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
     bind(enqueue) {
       for (const [button, action] of [
         [takedown, 'takedown'], [fire, 'fire'], [byId('btn-reload'), 'reload'],
-        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
+        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'], [byId('btn-play-again'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
       }
@@ -58,14 +90,19 @@ export function createHud(root = document) {
       });
     },
     update(world, { aiming, quickTap }) {
-      const { player, guards, cqcCandidate } = world;
+      const { player, guards, cqcCandidate, mission } = world;
       const locked = isLocked(player);
-      const spotted = guards.some(guard => guard.state === 'SPOTTED');
+      const exposed = guards.some(guard => guard.state === 'SPOTTED' && guard.seesPlayer);
+      const alerted = guards.some(guard => guard.state === 'ALERT');
       const loud = player.speed > MOVEMENT.silentWalkCap;
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
       badge(coins, `COIN: ${player.coins}`, player.coins === 0 ? 'warn' : '');
-      badge(stealth, spotted ? 'SPOTTED' : loud ? 'LOUD' : 'SILENT', spotted ? 'danger' : loud ? 'warn' : 'safe');
+      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'BODY FOUND' : loud ? 'LOUD' : 'SILENT',
+        exposed ? 'danger' : alerted || loud ? 'warn' : 'safe');
+      if (exposed) badge(objective, 'Break line of sight!', 'danger');
+      else if (mission.phase === 'EXTRACT') badge(objective, 'Intel secured · Reach green extraction', 'safe');
+      else badge(objective, 'Find intel · Hold still inside the blue ring');
       badge(focus, locked ? 'LOCKED' : aiming ? `AIM ${Math.round(player.focus * 100)}%` : 'AIM',
         locked ? 'safe' : aiming ? 'warn' : '');
       fire.classList.toggle('ready', locked);
@@ -80,6 +117,7 @@ export function createHud(root = document) {
         button.setAttribute('aria-pressed', pressed);
         button.textContent = `${label}: ${active ? 'ON' : 'OFF'} (${key})`;
       }
+      updateSummary(mission);
     },
   };
 }

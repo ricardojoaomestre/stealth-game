@@ -6,6 +6,7 @@ import { createScenario } from './entities/level.js';
 import { createCoinAudio, updateRipples } from './systems/acoustics.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
+import { drawMission, drawMissionBearing, missionEnded, updateMission } from './systems/missionSystem.js';
 import {
   fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
@@ -42,6 +43,7 @@ hud.bind(input.enqueue);
 
 function tick(now, dt) {
   for (const action of input.drainActions()) {
+    if (missionEnded(world.mission) && action.type !== 'reset') continue;
     switch (action.type) {
       case 'reset':
         world = createScenario(viewport, { suppressed: world.player.suppressed });
@@ -72,14 +74,18 @@ function tick(now, dt) {
     }
   }
 
+  if (missionEnded(world.mission)) return;
   const aiming = input.isAiming();
-  updatePlayer(world, { movement: input.getMovement(), aiming, aim: input.getAim(now), view }, dt);
+  const movement = input.getMovement();
+  updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
   updateGuards(world, dt);
   updateBullets(world, dt);
   updateDistractions(world, dt, coinAudio.clink);
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   updateCamera(world.camera, world.player, viewport, aiming && !world.player.lunge, dt);
+  updateMission(world, dt, movement.tilt > 0);
+  if (missionEnded(world.mission)) input.reset();
 }
 
 function ring(x, y, radius, stroke, weight = 1, fill) {
@@ -149,13 +155,13 @@ function drawVision(guard, walls) {
     ctx.lineTo(x + dx * t, y + dy * t);
   }
   ctx.closePath();
-  ctx.fillStyle = guard.alert > 0.5 ? '#ef444440' : '#facc1425';
+  ctx.fillStyle = guard.alert > 0.5 ? '#ef444440' : guard.state === 'ALERT' ? '#fb923c40' : '#facc1425';
   ctx.fill();
 }
 
 function drawGuard(guard, world) {
   const stunned = guard.stun > 0 || world.player.lunge?.guard === guard;
-  const color = stunned ? '#c084fc' : guard.alert > 0.5 ? '#ef4444' : '#facc15';
+  const color = stunned ? '#c084fc' : guard.alert > 0.5 ? '#ef4444' : guard.state === 'ALERT' ? '#fb923c' : '#facc15';
   ctx.save();
   ctx.translate(guard.x, guard.y);
   ctx.rotate(guard.angle);
@@ -168,6 +174,20 @@ function drawGuard(guard, world) {
     const locked = isLocked(world.player);
     ring(guard.x, guard.y, 44 - world.player.focus * 24, locked ? '#4ade80' : '#fbbf24', locked ? 2.5 : 1.5);
   }
+}
+
+function drawBody({ x, y, angle, lethal }) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, GUARD.radius + 3, 8, 0, 0, TAU);
+  ctx.fillStyle = lethal ? '#7f4b51' : '#756987';
+  ctx.fill();
+  ctx.strokeStyle = '#17171b';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawPlayer(player, showCone) {
@@ -213,7 +233,7 @@ function drawStick(stick, color, triggerRing) {
 
 function render(now) {
   const { width, height } = viewport;
-  const { player, guards, walls, ripples, bullets, cqcCandidate } = world;
+  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, cqcCandidate } = world;
   view = cameraView(world.camera, motion.matches);
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.fillStyle = '#0f0f12';
@@ -221,6 +241,8 @@ function render(now) {
 
   ctx.save();
   ctx.translate(-view.x, -view.y);
+  ctx.fillStyle = '#19191f';
+  ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   drawGrid(view, viewport);
   for (const guard of guards) {
     if (guard.stun === 0 && player.lunge?.guard !== guard) drawVision(guard, walls);
@@ -242,12 +264,15 @@ function render(now) {
     ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
   }
+  drawMission(ctx, mission, motion.matches);
+  for (const body of bodies) drawBody(body);
   for (const guard of guards) drawGuard(guard, world);
   for (const bullet of bullets) ring(bullet.x, bullet.y, bullet.lethal ? 3.5 : 2.5, null, 0, '#fef08a');
   drawPlayer(player, !cqcCandidate && !player.lunge);
-  drawDistractions(ctx, world, input.getAim(now), view);
+  if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view);
   ctx.restore();
 
+  drawMissionBearing(ctx, world, view, viewport);
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', false);
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', !input.quickTap);
   hud.update(world, { aiming: input.isAiming(), quickTap: input.quickTap });

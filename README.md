@@ -59,12 +59,14 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 Wait for **LOCKED** before shooting for a clean elimination. A rushed hit briefly stuns the guard, who then shouts. For a takedown, approach an unalerted guard's blue rear arc. In **Quick-Tap** mode a short tap on the right fires, while dragging aims without firing; tap **FIRE** with another finger to shoot while holding aim.
 
-You get three coins each scenario. Coins bounce off walls and clink on landing. A nearby unalerted guard will walk over and look around for three seconds before returning to their post.
+Hold still in the blue intel ring for 1.5 seconds, then reach the pulsing green extraction zone. The edge arrow points toward the active objective when it is off-screen. If spotted, break line of sight before two seconds of continuous exposure compromises the mission. The debrief shows your rating, shots fired, completed CQC takedowns, and elapsed time. GHOST means no detections and no kills; SHADOW means no detections with at least one kill; OPERATIVE means you were detected. CQC takedowns are nonlethal.
+
+Guards follow waypoint loops and pause to scan at corners. Coins bounce off walls and clink on landing; you get three each run. Nearby unalerted guards investigate the landing spot, then return to the nearest reachable patrol waypoint. A guard who sees a downed body scans rapidly and keeps a wider lookout for the rest of the patrol.
 
 ## Code map
 
 - `src/main.js` runs the fixed-step simulation and renders the world and touch sticks.
 - `src/config.js` holds gameplay tuning, and `src/entities/level.js` defines the scenario.
 - `src/core/` handles input, camera, and collision geometry.
-- `src/systems/` handles movement, focus, takedowns, ballistics, guard AI, and sound.
-- `src/ui/hud.js` connects the game state and actions to the top HUD.
+- `src/systems/` handles movement, focus, takedowns, ballistics, guard AI, sound, and mission progression.
+- `src/ui/hud.js` connects game state and actions to the HUD and mission debrief.

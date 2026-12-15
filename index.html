@@ -33,6 +33,8 @@
         <span aria-hidden="true">☰</span> Controls
       </button>
 
+      <p class="badge" id="mission-status" role="status">Find intel · Hold still inside the blue ring</p>
+
       <section id="controls-drawer" aria-labelledby="controls-title" hidden>
         <h1 id="controls-title">Controls</h1>
         <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Aim with the mouse
@@ -44,6 +46,8 @@
           Press R to reload.</p>
         <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw
           along your aim or facing direction. Guards who hear it will walk over to investigate.</p>
+        <p><strong>Mission:</strong> Hold still in the blue intel ring for 1.5 seconds, then reach green extraction.
+          If spotted, break line of sight before the guards can capture you.</p>
         <div class="settings">
           <button type="button" id="btn-trigger" aria-pressed="false">Quick-Tap: OFF (M)</button>
           <button type="button" id="btn-suppressor" aria-pressed="true">Suppressor: ON (Q)</button>
@@ -51,6 +55,18 @@
         </div>
       </section>
     </header>
+
+    <dialog id="mission-summary" aria-labelledby="summary-title">
+      <p class="summary-label">Mission debrief</p>
+      <h2 id="summary-title">Mission complete</h2>
+      <dl>
+        <div><dt>Stealth rating</dt><dd id="summary-rating"></dd></div>
+        <div><dt>Shots fired</dt><dd id="summary-shots"></dd></div>
+        <div><dt>CQC takedowns</dt><dd id="summary-takedowns"></dd></div>
+        <div><dt>Time elapsed</dt><dd id="summary-time"></dd></div>
+      </dl>
+      <button type="button" class="pill" id="btn-play-again" autofocus>Play Again</button>
+    </dialog>
   </main>
 </body>
 </html>

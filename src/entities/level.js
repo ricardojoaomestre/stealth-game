@@ -1,15 +1,57 @@
 import { DISTRACTION, MOVEMENT, WEAPON } from '../config.js';
 import { createCamera } from '../core/camera.js';
+import { createMission } from '../systems/missionSystem.js';
 
-const SPAWN = { x: 300, y: 350 };
+const SPAWN = { x: 180, y: 285 };
+const BOUNDS = { x: 100, y: 100, w: 1000, h: 640 };
+const INTEL = { x: 1004, y: 145 };
+const EXTRACTION = { x: 185, y: 180, radius: 42 };
+
 const WALLS = [
-  { x: 450, y: 180, w: 40, h: 260 },
-  { x: 450, y: 520, w: 260, h: 40 },
-  { x: 780, y: 240, w: 40, h: 240 },
+  { x: 76, y: 76, w: 1048, h: 24 },
+  { x: 76, y: 740, w: 1048, h: 24 },
+  { x: 76, y: 100, w: 24, h: 640 },
+  { x: 1100, y: 100, w: 24, h: 640 },
+  // North and south rooms are connected by staggered doorways.
+  { x: 400, y: 100, w: 24, h: 136 },
+  { x: 400, y: 348, w: 24, h: 194 },
+  { x: 400, y: 650, w: 24, h: 90 },
+  { x: 760, y: 100, w: 24, h: 74 },
+  { x: 760, y: 284, w: 24, h: 306 },
+  { x: 760, y: 686, w: 24, h: 54 },
+  { x: 100, y: 400, w: 125, h: 24 },
+  { x: 332, y: 400, w: 68, h: 24 },
+  { x: 424, y: 400, w: 96, h: 24 },
+  { x: 628, y: 400, w: 132, h: 24 },
+  { x: 784, y: 400, w: 170, h: 24 },
+  { x: 1054, y: 400, w: 46, h: 24 },
+  // Cover inside the rooms breaks long sightlines.
+  { x: 220, y: 530, w: 105, h: 32 },
+  { x: 522, y: 224, w: 112, h: 28 },
+  { x: 922, y: 285, w: 88, h: 30 },
+  { x: 520, y: 545, w: 90, h: 32 },
+  { x: 929, y: 551, w: 85, h: 32 },
 ];
+
 const PATROLS = [
-  { x: 640, y: 310, baseAngle: Math.PI, sweepTime: 0 },
-  { x: 920, y: 420, baseAngle: -Math.PI / 2, sweepTime: 2 },
+  [
+    { x: 485, y: 338, wait: 0.6 },
+    { x: 700, y: 338, wait: 0.8 },
+    { x: 700, y: 168, wait: 0.55 },
+    { x: 485, y: 168, wait: 0.9 },
+  ],
+  [
+    { x: 470, y: 660, wait: 0.6 },
+    { x: 688, y: 660, wait: 1.05 },
+    { x: 688, y: 478, wait: 0.65 },
+    { x: 470, y: 478, wait: 0.8 },
+  ],
+  [
+    { x: 1034, y: 352, wait: 0.7 },
+    { x: 849, y: 352, wait: 0.9 },
+    { x: 849, y: 191, wait: 0.6 },
+    { x: 1034, y: 191, wait: 0.8 },
+  ],
 ];
 
 export function createScenario(viewport, { suppressed = true } = {}) {
@@ -32,20 +74,27 @@ export function createScenario(viewport, { suppressed = true } = {}) {
   };
   return {
     player,
+    bounds: BOUNDS,
     walls: WALLS,
-    guards: PATROLS.map(post => ({
-      ...post,
-      postX: post.x,
-      postY: post.y,
-      angle: post.baseAngle,
-      state: 'PATROL',
-      alert: 0,
-      stun: 0,
-      investigate: 0,
-      distraction: null,
-      targetX: post.x,
-      targetY: post.y,
-    })),
+    mission: createMission(INTEL, EXTRACTION),
+    guards: PATROLS.map(route => {
+      const [{ x, y }, next] = route;
+      const angle = Math.atan2(next.y - y, next.x - x);
+      return {
+        x, y, angle, baseAngle: angle,
+        waypoints: route.map(point => ({ ...point })),
+        sweepTime: 0,
+        pace: 0,
+        state: 'PATROL',
+        alert: 0,
+        stun: 0,
+        investigate: 0,
+        distraction: null,
+        targetX: x,
+        targetY: y,
+      };
+    }),
+    bodies: [],
     bullets: [],
     coins: [],
     ripples: [],

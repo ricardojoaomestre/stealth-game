@@ -18,13 +18,15 @@ export function emitSound(world, x, y, maxRadius, kind) {
   world.ripples.push({ x, y, maxRadius, radius: SOUND.rippleStart, color: COLORS[kind] });
   // Hearing uses the full radius at emission; the wave shows that radius diegetically.
   for (const guard of world.guards) {
-    if (guard.stun > 0 || guard.state === 'SPOTTED' || world.player.lunge?.guard === guard) continue;
+    if (guard.stun > 0 || guard.state === 'SPOTTED' || guard.state === 'ALERT' ||
+        world.player.lunge?.guard === guard) continue;
     if (Math.hypot(guard.x - x, guard.y - y) > maxRadius) continue;
     if (kind === 'coin') {
       if (isUnalerted(guard)) investigateDistraction(guard, x, y, world.walls);
       continue;
     }
     guard.distraction = null;
+    guard.pace = 0;
     guard.alert = 1;
     guard.state = 'INVESTIGATE';
     guard.investigate = GUARD.investigateDuration;

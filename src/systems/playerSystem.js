@@ -124,7 +124,7 @@ function updateLunge(world, dt) {
   player.y = lunge.startY + (lunge.y - lunge.startY) * ease;
   player.angle = lerpAngle(player.angle, lunge.guard.angle, damp(AIM.turnSpeed, dt));
   if (progress === 1) {
-    guards.splice(index, 1);
+    leaveBody(world, index, false);
     player.lunge = null;
     addTrauma(camera, CQC.trauma);
   }
@@ -181,6 +181,7 @@ export function fireShot(world, angle, random = Math.random) {
     lethal: isLocked(player),
     life: WEAPON.bulletLife,
   });
+  if (world.mission) world.mission.metrics.shotsFired++;
   player.angle += angleDiff(player.angle, angle);
   player.vx -= kickX;
   player.vy -= kickY;
@@ -192,8 +193,17 @@ export function fireShot(world, angle, random = Math.random) {
   emitSound(world, player.x, player.y, profile.sound, player.suppressed ? 'suppressed' : 'loud');
 }
 
+function leaveBody(world, index, lethal) {
+  const [{ x, y, angle }] = world.guards.splice(index, 1);
+  (world.bodies ??= []).push({ x, y, angle, lethal });
+  if (world.mission) {
+    if (lethal) world.mission.metrics.kills++;
+    else world.mission.metrics.takedowns++;
+  }
+}
+
 export function updateBullets(world, dt) {
-  const { bullets, guards, walls, player } = world;
+  const { bullets, guards, walls } = world;
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
     const step = Math.min(dt, bullet.life);
@@ -217,10 +227,11 @@ export function updateBullets(world, dt) {
     if (hit !== -1) {
       const guard = guards[hit];
       if (bullet.lethal) {
-        guards.splice(hit, 1);
+        leaveBody(world, hit, true);
       } else {
         guard.stun = GUARD.grazeStun;
-        markSpotted(guard, player);
+        guard.seesPlayer = false;
+        markSpotted(guard, world);
         emitSound(world, guard.x, guard.y, SOUND.shout, 'shout');
       }
     } else if (impact !== Infinity) {
