@@ -1,0 +1,211 @@
+import { INPUT } from '../config.js';
+import { clamp } from './math.js';
+
+const KEY_ACTIONS = {
+  KeyF: 'takedown', KeyE: 'takedown', KeyQ: 'suppressor',
+  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin',
+};
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
+const autoAim = { kind: 'auto' };
+
+function makeStick() {
+  return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
+}
+
+export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
+  const keys = new Set();
+  const actions = [];
+  const sticks = { move: makeStick(), aim: makeStick() };
+  const mouse = { id: null, x: 0, y: 0, lastActive: -Infinity };
+  let quickTap = false;
+
+  function localPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width };
+  }
+
+  function moveStick(stick, point) {
+    const dx = point.x - stick.x;
+    const dy = point.y - stick.y;
+    const distance = Math.hypot(dx, dy);
+    stick.travel = Math.max(stick.travel, distance);
+    stick.magnitude = Math.min(1, distance / INPUT.stickRadius);
+    stick.tilt = clamp((stick.magnitude - INPUT.deadzone) / (1 - INPUT.deadzone), 0, 1);
+    stick.dx = stick.tilt ? dx / distance : 0;
+    stick.dy = stick.tilt ? dy / distance : 0;
+  }
+
+  function updateMouse(point, now) {
+    if (point.x !== mouse.x || point.y !== mouse.y) mouse.lastActive = now;
+    mouse.x = point.x;
+    mouse.y = point.y;
+  }
+
+  function getStickAim() {
+    const { aim } = sticks;
+    return aim.tilt ? { kind: 'angle', angle: Math.atan2(aim.dy, aim.dx) } : autoAim;
+  }
+
+  function getAim(now) {
+    if (sticks.aim.id !== null) return getStickAim();
+    if (mouse.id !== null || now - mouse.lastActive < INPUT.pointerIdleMs) {
+      return { kind: 'pointer', x: mouse.x, y: mouse.y };
+    }
+    return autoAim;
+  }
+
+  function enqueue(type, { now = performance.now(), aim, usePointer = true } = {}) {
+    if (type === 'fire' || type === 'throwCoin') {
+      actions.push({ type, aim: aim ?? (usePointer ? getAim(now) : getStickAim()) });
+      if (type === 'throwCoin') onThrowGesture?.();
+    } else {
+      actions.push({ type });
+    }
+  }
+
+  function onPointerDown(event) {
+    const playfieldMouse = event.pointerType !== 'touch';
+    if (playfieldMouse && (event.button !== 0 || mouse.id !== null)) return;
+    const point = localPoint(event);
+    const now = performance.now();
+    onPlayfieldPress?.();
+
+    if (playfieldMouse) {
+      canvas.focus({ preventScroll: true });
+      mouse.id = event.pointerId;
+      updateMouse(point, now);
+      mouse.lastActive = now;
+    } else {
+      const stick = point.x < point.width / 2 ? sticks.move : sticks.aim;
+      if (stick.id !== null) return;
+      Object.assign(stick, makeStick(), { id: event.pointerId, x: point.x, y: point.y, started: now });
+    }
+
+    canvas.setPointerCapture(event.pointerId);
+  }
+
+  function onPointerMove(event) {
+    const point = localPoint(event);
+    const now = performance.now();
+    if (event.pointerType !== 'touch') {
+      updateMouse(point, now);
+      return;
+    }
+    const { move, aim } = sticks;
+    if (move.id === event.pointerId) moveStick(move, point);
+    if (aim.id !== event.pointerId) return;
+
+    moveStick(aim, point);
+    if (quickTap) return;
+    if (aim.magnitude >= INPUT.outerTrigger && !aim.fired) {
+      enqueue('fire', { now });
+      aim.fired = true;
+    } else if (aim.magnitude < INPUT.outerTrigger - INPUT.triggerHysteresis) {
+      aim.fired = false;
+    }
+  }
+
+  function endPointer(event, cancelled) {
+    const { move, aim } = sticks;
+    const now = performance.now();
+    if (mouse.id === event.pointerId) {
+      if (!cancelled) {
+        updateMouse(localPoint(event), now);
+        enqueue('fire', { now });
+      }
+      mouse.id = null;
+    }
+    if (move.id === event.pointerId) Object.assign(move, makeStick());
+    if (aim.id === event.pointerId) {
+      if (!cancelled && quickTap && !aim.fired) {
+        moveStick(aim, localPoint(event));
+        if (now - aim.started < INPUT.quickTapMs && aim.travel < INPUT.quickTapTravel) enqueue('fire', { now });
+      }
+      Object.assign(aim, makeStick());
+    }
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+
+  function reset() {
+    const captured = [mouse.id, sticks.move.id, sticks.aim.id];
+    keys.clear();
+    actions.length = 0;
+    mouse.id = null;
+    mouse.lastActive = -Infinity;
+    Object.assign(sticks.move, makeStick());
+    Object.assign(sticks.aim, makeStick());
+    for (const id of captured) {
+      if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    }
+  }
+
+  window.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const { code } = event;
+    const action = KEY_ACTIONS[code];
+    if (code === 'Space') {
+      if (event.target.closest?.('button, input, select, textarea, a, [contenteditable]')) return;
+      event.preventDefault();
+    } else if (!action && !MOVE_KEYS.includes(code)) {
+      return;
+    }
+    if (event.repeat || keys.has(code)) return;
+    keys.add(code);
+    if (action) enqueue(action);
+  });
+
+  window.addEventListener('keyup', event => {
+    if (!keys.delete(event.code) || event.code !== 'Space') return;
+    event.preventDefault();
+    enqueue('fire');
+  });
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', event => endPointer(event, false));
+  canvas.addEventListener('pointercancel', event => endPointer(event, true));
+  canvas.addEventListener('lostpointercapture', event => endPointer(event, true));
+  // mousedown also sees the right button if the left button is already held to aim.
+  canvas.addEventListener('mousedown', event => {
+    if (event.button !== 2) return;
+    const { x, y } = localPoint(event);
+    onPlayfieldPress?.();
+    canvas.focus({ preventScroll: true });
+    Object.assign(mouse, { x, y, lastActive: performance.now() });
+    enqueue('throwCoin', { aim: { kind: 'pointer', x, y } });
+  });
+  canvas.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'touch' && mouse.id === null) mouse.lastActive = -Infinity;
+  });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('blur', reset);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });
+
+  return {
+    sticks,
+    enqueue,
+    getAim,
+    reset,
+    isAiming: () => keys.has('Space') || mouse.id !== null || sticks.aim.id !== null,
+    get quickTap() { return quickTap; },
+    toggleTrigger() {
+      quickTap = !quickTap;
+      // Changing mode mid-gesture should not turn an existing hold into a tap.
+      if (sticks.aim.id !== null) sticks.aim.fired = true;
+    },
+    drainActions: () => actions.splice(0),
+    getMovement() {
+      const { move } = sticks;
+      if (move.id !== null) return { x: move.dx, y: move.dy, tilt: move.tilt, silent: false };
+      const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+      const y = Number(keys.has('KeyS')) - Number(keys.has('KeyW'));
+      const magnitude = Math.hypot(x, y);
+      return {
+        x: magnitude ? x / magnitude : 0,
+        y: magnitude ? y / magnitude : 0,
+        tilt: magnitude ? 1 : 0,
+        silent: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+      };
+    },
+  };
+}

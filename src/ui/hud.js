@@ -1,0 +1,85 @@
+import { MOVEMENT } from '../config.js';
+import { isLocked } from '../systems/playerSystem.js';
+
+function badge(element, text, tone = '') {
+  if (element.textContent !== text) element.textContent = text;
+  if (element.dataset.tone !== tone) element.dataset.tone = tone;
+}
+
+export function createHud(root = document) {
+  const byId = id => root.querySelector(`#${id}`);
+  const ammo = byId('ammo-display');
+  const coins = byId('coin-display');
+  const stealth = byId('stealth-status');
+  const focus = byId('focus-status');
+  const fire = byId('btn-fire');
+  const coin = byId('btn-coin');
+  const takedown = byId('btn-takedown');
+  const trigger = byId('btn-trigger');
+  const suppressor = byId('btn-suppressor');
+  const menu = byId('menu-toggle');
+  const drawer = byId('controls-drawer');
+
+  function showDrawer(open) {
+    drawer.hidden = !open;
+    menu.setAttribute('aria-expanded', String(open));
+  }
+
+  menu.addEventListener('click', () => showDrawer(drawer.hidden));
+  root.addEventListener('keydown', event => {
+    if (event.code !== 'Escape' || drawer.hidden) return;
+    showDrawer(false);
+    menu.focus();
+  });
+
+  return {
+    closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
+    bind(enqueue) {
+      for (const [button, action] of [
+        [takedown, 'takedown'], [fire, 'fire'], [byId('btn-reload'), 'reload'],
+        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
+      ]) {
+        button.addEventListener('click', () => enqueue(action));
+      }
+      const toss = () => enqueue('throwCoin', { usePointer: false });
+      let touchRelease = -Infinity;
+      // Secondary touches may not produce a click while another finger holds the aim stick.
+      coin.addEventListener('pointerup', event => {
+        if (event.pointerType !== 'touch') return;
+        touchRelease = event.timeStamp;
+        const { left, right, top, bottom } = coin.getBoundingClientRect();
+        if (!coin.disabled && event.clientX >= left && event.clientX <= right &&
+            event.clientY >= top && event.clientY <= bottom) toss();
+      });
+      coin.addEventListener('click', event => {
+        if (event.pointerType === 'touch' ||
+            (!event.pointerType && event.detail > 0 && event.timeStamp - touchRelease < 500)) return;
+        toss();
+      });
+    },
+    update(world, { aiming, quickTap }) {
+      const { player, guards, cqcCandidate } = world;
+      const locked = isLocked(player);
+      const spotted = guards.some(guard => guard.state === 'SPOTTED');
+      const loud = player.speed > MOVEMENT.silentWalkCap;
+
+      badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
+      badge(coins, `COIN: ${player.coins}`, player.coins === 0 ? 'warn' : '');
+      badge(stealth, spotted ? 'SPOTTED' : loud ? 'LOUD' : 'SILENT', spotted ? 'danger' : loud ? 'warn' : 'safe');
+      badge(focus, locked ? 'LOCKED' : aiming ? `AIM ${Math.round(player.focus * 100)}%` : 'AIM',
+        locked ? 'safe' : aiming ? 'warn' : '');
+      fire.classList.toggle('ready', locked);
+      coin.disabled = player.coins === 0 || !!player.lunge;
+      takedown.hidden = !cqcCandidate;
+
+      for (const [button, label, active, key] of [
+        [trigger, 'Quick-Tap', quickTap, 'M'], [suppressor, 'Suppressor', player.suppressed, 'Q'],
+      ]) {
+        const pressed = String(active);
+        if (button.getAttribute('aria-pressed') === pressed) continue;
+        button.setAttribute('aria-pressed', pressed);
+        button.textContent = `${label}: ${active ? 'ON' : 'OFF'} (${key})`;
+      }
+    },
+  };
+}

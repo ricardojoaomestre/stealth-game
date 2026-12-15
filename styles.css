@@ -1,0 +1,133 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.35 system-ui, -apple-system, sans-serif;
+  color: #e4e4e7;
+  background: #0f0f12;
+  --gutter: 10px;
+  --top: max(var(--gutter), env(safe-area-inset-top));
+  --left: max(var(--gutter), env(safe-area-inset-left));
+  --right: max(var(--gutter), env(safe-area-inset-right));
+  --hud-height: 44px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#game-shell {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.hud {
+  position: absolute;
+  top: var(--top);
+  right: var(--right);
+  left: var(--left);
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  grid-template-areas: "status actions menu";
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.status, .actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.status { grid-area: status; }
+.actions { grid-area: actions; justify-content: center; }
+#menu-toggle { grid-area: menu; justify-self: end; }
+
+.badge, .pill, .settings button {
+  border: 1px solid #52525b;
+  background: #18181b;
+  color: inherit;
+  font: 750 11px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.badge { border-radius: 6px; padding: 6px; }
+.badge[data-tone="safe"] { color: #86efac; }
+.badge[data-tone="warn"] { color: #fde047; }
+.badge[data-tone="danger"] { color: #fca5a5; }
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible, canvas:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: -3px;
+}
+
+.pill { min-height: 44px; border-radius: 999px; padding: 0 12px; }
+.pill:active, .settings button:active { filter: brightness(1.35); }
+#btn-fire { border-color: #ef4444; background: #471e24; }
+#btn-fire.ready { border-color: #4ade80; background: #153b29; }
+#btn-takedown { border-color: #38bdf8; background: #123749; }
+#btn-coin:not(:disabled) { border-color: #b89a50; color: #fde68a; }
+.pill:disabled { opacity: 0.5; cursor: default; }
+
+#controls-drawer {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(340px, 100%);
+  max-height: max(0px, calc(50vh - var(--top) - var(--hud-height) - 6px));
+  max-height: max(0px, calc(50dvh - var(--top) - var(--hud-height) - 6px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  padding: 12px;
+  border: 1px solid #52525b;
+  border-radius: 10px;
+  background: #141418;
+}
+
+#controls-drawer h1 { margin: 0 0 8px; font-size: 15px; }
+#controls-drawer p { margin: 0 0 9px; font-size: 12px; color: #d4d4d8; }
+.settings { display: grid; gap: 5px; }
+.settings button { padding: 0 10px; min-height: 40px; border-radius: 6px; text-align: left; }
+.settings button[aria-pressed="true"] { border-color: #4ade80; }
+
+@media (max-width: 800px) {
+  :root { --hud-height: 94px; }
+  .hud { grid-template-columns: 1fr auto; grid-template-areas: "status menu" "actions actions"; }
+}
+
+@media (max-width: 350px) {
+  :root { --gutter: 6px; }
+  .status { gap: 3px; }
+  .badge { padding-inline: 4px; }
+  .actions .pill { padding-inline: 8px; }
+  #menu-toggle { padding-inline: 8px; }
+}

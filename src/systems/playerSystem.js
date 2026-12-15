@@ -1,0 +1,238 @@
+import { AIM, CQC, GUARD, MOVEMENT, SOUND, WEAPON } from '../config.js';
+import { addTrauma } from '../core/camera.js';
+import {
+  angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
+  moveCircle, segmentAabbTime, segmentCircleTime,
+} from '../core/math.js';
+import { emitSound, updateFootsteps } from './acoustics.js';
+import { canTakedown, markSpotted, visibleGuards } from './guardAI.js';
+
+export const isLocked = player => player.focus >= AIM.lockThreshold;
+
+export function resolveAim(world, input, movement, view) {
+  const { player } = world;
+  const visible = visibleGuards(world);
+  const bearing = point => Math.atan2(point.y - player.y, point.x - player.x);
+
+  if (input.kind === 'auto') {
+    const target = visible[0] ?? null;
+    if (target) return { angle: bearing(target), target, walking: false };
+    const walking = movement.tilt > 0.1;
+    return { angle: walking ? Math.atan2(movement.y, movement.x) : player.angle, target, walking };
+  }
+
+  const point = input.kind === 'pointer' ? { x: input.x + view.x, y: input.y + view.y } : null;
+  const angle = point
+    ? (Math.hypot(point.x - player.x, point.y - player.y) < 1 ? player.angle : bearing(point))
+    : input.angle;
+  let target = null;
+  let nearestArc = AIM.assistArc;
+  for (const guard of visible) {
+    const offset = Math.abs(angleDiff(angle, bearing(guard)));
+    if (offset >= nearestArc) continue;
+    nearestArc = offset;
+    target = guard;
+  }
+  // Smooth pull toward the target, falling off to zero at the edge of the assist arc.
+  const locked = isLocked(player);
+  const core = locked ? AIM.lockAssistArc : 0;
+  const ratio = clamp((AIM.assistArc - nearestArc) / (AIM.assistArc - core), 0, 1);
+  const pull = ratio * ratio * (3 - 2 * ratio);
+  return {
+    angle: target ? lerpAngle(angle, bearing(target), pull) : angle,
+    target: !locked || nearestArc <= core ? target : null,
+    walking: false,
+  };
+}
+
+function movePlayer(world, movement, aiming, dt) {
+  const { player, walls } = world;
+  const { x, y, tilt, silent } = movement;
+  const cap = Math.min(
+    MOVEMENT.maxRunSpeed * (tilt || 1),
+    silent ? MOVEMENT.silentWalkCap : Infinity,
+    aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
+  );
+  const friction = Math.exp(-MOVEMENT.friction * dt);
+  const thrust = MOVEMENT.acceleration * tilt * dt;
+  // The demo applies drag to the whole velocity, even while the player is moving.
+  player.vx = (player.vx + x * thrust) * friction;
+  player.vy = (player.vy + y * thrust) * friction;
+
+  const speed = Math.hypot(player.vx, player.vy);
+  if (speed > cap) {
+    const scale = cap / speed;
+    player.vx *= scale;
+    player.vy *= scale;
+  }
+  moveCircle(player, walls, dt);
+  // The cap is exact; repeated diagonal normalization can otherwise exceed it by an ulp.
+  player.speed = Math.min(cap, Math.hypot(player.vx, player.vy));
+}
+
+function cqcOpportunity(world) {
+  const { player, guards, walls } = world;
+  if (player.lunge) return null;
+  let best = null;
+  let reach = CQC.reach;
+  for (const guard of guards) {
+    if (!canTakedown(guard)) continue;
+    const dx = player.x - guard.x;
+    const dy = player.y - guard.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance === 0 || distance > reach) continue;
+    if (Math.abs(angleDiff(guard.angle + Math.PI, Math.atan2(dy, dx))) > CQC.halfArc) continue;
+    if (!hasLineOfSight(player.x, player.y, guard.x, guard.y, walls)) continue;
+
+    const x = guard.x - Math.cos(guard.angle) * CQC.grabOffset;
+    const y = guard.y - Math.sin(guard.angle) * CQC.grabOffset;
+    if (!isCirclePathClear(player.x, player.y, x, y, player.radius, walls)) continue;
+    best = { guard, x, y };
+    reach = distance;
+  }
+  return best;
+}
+
+export function updateCqcCandidate(world) {
+  world.cqcCandidate = cqcOpportunity(world)?.guard ?? null;
+}
+
+export function tryTakedown(world) {
+  const opportunity = cqcOpportunity(world);
+  if (!opportunity) return false;
+  const { player } = world;
+  player.lunge = { ...opportunity, startX: player.x, startY: player.y, elapsed: 0 };
+  player.vx = player.vy = player.speed = player.focus = 0;
+  world.cqcCandidate = null;
+  world.aimTarget = null;
+  emitSound(world, opportunity.guard.x, opportunity.guard.y, SOUND.scuffle, 'scuffle');
+  return true;
+}
+
+function updateLunge(world, dt) {
+  const { player, guards, camera } = world;
+  const lunge = player.lunge;
+  const index = guards.indexOf(lunge.guard);
+  if (index === -1) {
+    player.lunge = null;
+    return;
+  }
+  lunge.elapsed += dt;
+  const progress = Math.min(1, lunge.elapsed / CQC.duration);
+  const ease = 1 - (1 - progress) ** 2;
+  player.x = lunge.startX + (lunge.x - lunge.startX) * ease;
+  player.y = lunge.startY + (lunge.y - lunge.startY) * ease;
+  player.angle = lerpAngle(player.angle, lunge.guard.angle, damp(AIM.turnSpeed, dt));
+  if (progress === 1) {
+    guards.splice(index, 1);
+    player.lunge = null;
+    addTrauma(camera, CQC.trauma);
+  }
+}
+
+export function updatePlayer(world, controls, dt) {
+  const { player } = world;
+  player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+  player.bloom = Math.max(0, player.bloom - WEAPON.bloomDecay * dt);
+  if (player.lunge) {
+    updateLunge(world, dt);
+    return;
+  }
+
+  const { movement, aiming, aim, view } = controls;
+  movePlayer(world, movement, aiming, dt);
+  const focusRate = player.speed < AIM.stationarySpeed ? AIM.stationaryRate : AIM.movingRate;
+  player.focus = clamp(player.focus + (aiming ? focusRate : -AIM.decay) * dt, 0, 1);
+  const { angle, target, walking } = resolveAim(world, aim, movement, view);
+  player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : 1), dt));
+  world.aimTarget = target;
+  updateFootsteps(world, dt);
+}
+
+export function reload(world) {
+  const { player } = world;
+  const load = Math.min(WEAPON.magazine - player.ammo, player.reserve);
+  if (player.lunge || load <= 0) return;
+  player.ammo += load;
+  player.reserve -= load;
+  player.focus = 0;
+  emitSound(world, player.x, player.y, SOUND.reload, 'reload');
+}
+
+export function fireShot(world, angle, random = Math.random) {
+  const { player, bullets, camera } = world;
+  if (player.fireCooldown > 0 || player.lunge) return;
+  if (player.ammo === 0) {
+    player.fireCooldown = WEAPON.dryCooldown;
+    emitSound(world, player.x, player.y, SOUND.dry, 'dry');
+    return;
+  }
+
+  const profile = player.suppressed ? WEAPON.suppressed : WEAPON.loud;
+  const spread = WEAPON.spread * (1 - player.focus) + player.bloom;
+  const shotAngle = angle + (random() - 0.5) * spread;
+  const kickX = Math.cos(angle) * profile.kick;
+  const kickY = Math.sin(angle) * profile.kick;
+  bullets.push({
+    x: player.x,
+    y: player.y,
+    vx: Math.cos(shotAngle) * profile.speed,
+    vy: Math.sin(shotAngle) * profile.speed,
+    lethal: isLocked(player),
+    life: WEAPON.bulletLife,
+  });
+  player.angle += angleDiff(player.angle, angle);
+  player.vx -= kickX;
+  player.vy -= kickY;
+  player.ammo--;
+  player.fireCooldown = profile.cooldown;
+  player.focus = 0;
+  player.bloom = Math.min(WEAPON.maxBloom, player.bloom + profile.bloom);
+  addTrauma(camera, profile.trauma);
+  emitSound(world, player.x, player.y, profile.sound, player.suppressed ? 'suppressed' : 'loud');
+}
+
+export function updateBullets(world, dt) {
+  const { bullets, guards, walls, player } = world;
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const bullet = bullets[i];
+    const step = Math.min(dt, bullet.life);
+    const x = bullet.x + bullet.vx * step;
+    const y = bullet.y + bullet.vy * step;
+    let impact = Infinity;
+    for (const wall of walls) {
+      impact = Math.min(impact, segmentAabbTime(bullet.x, bullet.y, x, y, wall));
+    }
+
+    let hit = -1;
+    for (let g = 0; g < guards.length; g++) {
+      const { x: gx, y: gy } = guards[g];
+      const t = segmentCircleTime(bullet.x, bullet.y, x, y, gx, gy, GUARD.hitRadius);
+      if (t < impact) {
+        hit = g;
+        impact = t;
+      }
+    }
+
+    if (hit !== -1) {
+      const guard = guards[hit];
+      if (bullet.lethal) {
+        guards.splice(hit, 1);
+      } else {
+        guard.stun = GUARD.grazeStun;
+        markSpotted(guard, player);
+        emitSound(world, guard.x, guard.y, SOUND.shout, 'shout');
+      }
+    } else if (impact !== Infinity) {
+      emitSound(world, bullet.x + (x - bullet.x) * impact, bullet.y + (y - bullet.y) * impact, SOUND.impact, 'impact');
+    }
+
+    bullet.life -= step;
+    if (impact !== Infinity || bullet.life <= 0) {
+      bullets.splice(i, 1);
+    } else {
+      bullet.x = x;
+      bullet.y = y;
+    }
+  }
+}

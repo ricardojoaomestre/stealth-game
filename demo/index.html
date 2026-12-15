@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Stealth Shooter — Silent CQC Takedowns</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0f0f12;
+      color: #e4e4e7;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+    }
+    /* Minimal top-left status bar */
+    #status-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 15;
+      pointer-events: none;
+    }
+    .badge {
+      padding: 4px 8px;
+      border-radius: 5px;
+      background: rgba(20, 20, 24, 0.85);
+      border: 1px solid #3f3f46;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.3px;
+    }
+    /* Top-center action cluster (FIRE, RLD, and contextual TAKEDOWN) */
+    #top-actions {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      z-index: 20;
+    }
+    .action-pill {
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1.5px solid #52525b;
+      background: rgba(24, 24, 27, 0.9);
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+    }
+    #btn-fire {
+      border-color: rgba(248, 113, 113, 0.75);
+      background: rgba(220, 38, 38, 0.3);
+    }
+    #btn-fire.ready {
+      border-color: #4ade80;
+      background: rgba(22, 163, 74, 0.5);
+    }
+    #btn-takedown {
+      border-color: #38bdf8;
+      background: rgba(2, 132, 199, 0.45);
+      display: none; /* Appears only when in guard's rear blind spot! */
+      animation: pulseBtn 1s infinite alternate;
+    }
+    @keyframes pulseBtn {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+    /* Top-right collapsible menu button */
+    #menu-toggle {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      padding: 6px 11px;
+      border-radius: 6px;
+      background: rgba(24, 24, 27, 0.9);
+      border: 1px solid #3f3f46;
+      color: #e4e4e7;
+      font-size: 12px;
+      font-weight: 700;
+      z-index: 25;
+      cursor: pointer;
+    }
+    #drawer {
+      position: absolute;
+      top: 48px;
+      right: 12px;
+      width: 290px;
+      background: rgba(20, 20, 24, 0.96);
+      border: 1px solid #3f3f46;
+      border-radius: 8px;
+      padding: 12px 14px;
+      z-index: 25;
+      display: none;
+    }
+    #drawer.open { display: block; }
+    #drawer h2 { margin: 0 0 6px 0; font-size: 14px; color: #fff; }
+    #drawer p { margin: 4px 0; font-size: 11.5px; color: #a1a1aa; line-height: 1.4; }
+    .drawer-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .drawer-btns button {
+      padding: 7px 10px;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .drawer-btns button.active { background: #16a34a; }
+    canvas { display: block; cursor: crosshair; }
+  </style>
+</head>
+<body>
+
+<div id="status-bar">
+  <span class="badge" id="ammo-display">AMMO: 6/12</span>
+  <span class="badge" id="stealth-status" style="color:#4ade80;">SILENT</span>
+  <span class="badge" id="focus-status" style="color:#38bdf8;">AIM</span>
+</div>
+
+<div id="top-actions">
+  <button class="action-pill" id="btn-takedown">TAKEDOWN (F)</button>
+  <button class="action-pill" id="btn-fire">FIRE</button>
+  <button class="action-pill" id="btn-rld">RLD</button>
+</div>
+
+<button id="menu-toggle">☰ Controls</button>
+
+<div id="drawer">
+  <h2>Stealth & CQC Controls</h2>
+  <p><b>CQC Takedown:</b> Creep silently into a guard's rear blind spot (blue arc) and press <b>F / TAKEDOWN</b> to neutralize without spending ammo.</p>
+  <p><b>Mobile:</b> Left Thumb (Move) • Right Thumb (Aim / Push past red ring to Fire)</p>
+  <p><b>Desktop:</b> WASD (Move) • Shift (Silent Walk) • Hold Space (Steady) • Release (Fire)</p>
+  <div class="drawer-btns">
+    <button id="btn-mobile-trigger">Touch Trigger: Outer-Ring (M)</button>
+    <button id="btn-suppressor" class="active">Suppressor: ON (Q)</button>
+    <button id="btn-reset">Reset Scenario (T)</button>
+  </div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const ammoDisplay = document.getElementById('ammo-display');
+const stealthStatus = document.getElementById('stealth-status');
+const focusStatus = document.getElementById('focus-status');
+const btnTakedown = document.getElementById('btn-takedown');
+const btnFire = document.getElementById('btn-fire');
+const btnRld = document.getElementById('btn-rld');
+const menuToggle = document.getElementById('menu-toggle');
+const drawer = document.getElementById('drawer');
+const btnMobileTrigger = document.getElementById('btn-mobile-trigger');
+const btnSuppressor = document.getElementById('btn-suppressor');
+const btnReset = document.getElementById('btn-reset');
+
+let width, height;
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Toggle drawer
+menuToggle.addEventListener('click', e => {
+  e.stopPropagation();
+  drawer.classList.toggle('open');
+});
+
+const TRIGGER_MODES = ['OUTER_RING', 'QUICK_TAP'];
+let triggerModeIdx = 0;
+
+const player = {
+  x: 300,
+  y: 350,
+  vx: 0,
+  vy: 0,
+  angle: 0,
+  radius: 16,
+  maxRunSpeed: 340,
+  silentWalkCap: 145,
+  accel: 2600,
+  friction: 15,
+  turnSpeed: 16,
+  magSize: 6,
+  ammo: 6,
+  reserveAmmo: 12,
+  suppressed: true,
+  aimFocus: 0,
+  isHoldingKeyAim: false,
+  recoilBloom: 0,
+  fireCooldown: 0,
+  stepTimer: 0,
+  // CQC Takedown Animation / Lunge Physics
+  cqcTimer: 0,
+  cqcTarget: null,
+  cqcStartX: 0,
+  cqcStartY: 0
+};
+
+const walls = [
+  { x: 450, y: 180, w: 40, h: 260 },
+  { x: 450, y: 520, w: 260, h: 40 },
+  { x: 780, y: 240, w: 40, h: 240 }
+];
+
+let guards = [];
+const bullets = [];
+const soundRipples = [];
+const camera = { x: 0, y: 0, shake: 0 };
+const keys = {};
+
+let lockedTarget = null;
+let cqcCandidate = null; // Guard currently eligible for a silent rear takedown
+
+function initScenario() {
+  player.x = 300;
+  player.y = 350;
+  player.vx = 0;
+  player.vy = 0;
+  player.angle = 0;
+  player.ammo = 6;
+  player.reserveAmmo = 12;
+  player.aimFocus = 0;
+  player.isHoldingKeyAim = false;
+  player.recoilBloom = 0;
+  player.cqcTimer = 0;
+  player.cqcTarget = null;
+  bullets.length = 0;
+  soundRipples.length = 0;
+  guards = [
+    { x: 640, y: 310, angle: Math.PI, baseAngle: Math.PI, alert: 0, state: 'PATROL', timer: 0, stunTimer: 0, targetX: 640, targetY: 310 },
+    { x: 920, y: 420, angle: -Math.PI / 2, baseAngle: -Math.PI / 2, alert: 0, state: 'PATROL', timer: 2, stunTimer: 0, targetX: 920, targetY: 420 }
+  ];
+  updateHUD();
+}
+
+// Touch Twin-Sticks
+const sticks = {
+  move: { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0, mag: 0, startTime: 0 },
+  aim:  { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0, mag: 0, startTime: 0, firedThisDrag: false }
+};
+const STICK_R = 58;
+const DEADZONE = 0.12;
+const OUTER_TRIGGER_THRESHOLD = 0.90;
+
+// --- INPUTS ---
+window.addEventListener('keydown', e => {
+  if (!keys[e.code]) {
+    if (e.code === 'Space') { e.preventDefault(); player.isHoldingKeyAim = true; }
+    if (e.code === 'KeyF' || e.code === 'KeyE') tryTakedown();
+    if (e.code === 'KeyQ') toggleSuppressor();
+    if (e.code === 'KeyR') reload();
+    if (e.code === 'KeyT') initScenario();
+    if (e.code === 'KeyM') cycleTriggerMode();
+  }
+  keys[e.code] = true;
+});
+
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (player.isHoldingKeyAim) {
+      fireShot();
+      player.isHoldingKeyAim = false;
+    }
+  }
+  keys[e.code] = false;
+});
+
+btnMobileTrigger.addEventListener('click', cycleTriggerMode);
+btnSuppressor.addEventListener('click', toggleSuppressor);
+btnReset.addEventListener('click', initScenario);
+
+btnTakedown.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); tryTakedown(); }, { passive: false });
+btnTakedown.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); tryTakedown(); });
+
+btnFire.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fireShot(); }, { passive: false });
+btnFire.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); fireShot(); });
+
+btnRld.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); reload(); }, { passive: false });
+btnRld.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); reload(); });
+
+// Touch Controls
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (drawer.classList.contains('open')) drawer.classList.remove('open');
+  for (const t of e.changedTouches) {
+    if (t.clientX < width * 0.5 && !sticks.move.active) {
+      startStick(sticks.move, t);
+    } else if (t.clientX >= width * 0.5 && !sticks.aim.active) {
+      startStick(sticks.aim, t);
+      sticks.aim.firedThisDrag = false;
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (sticks.move.active && t.identifier === sticks.move.id) moveStick(sticks.move, t);
+    if (sticks.aim.active && t.identifier === sticks.aim.id) {
+      moveStick(sticks.aim, t);
+      if (TRIGGER_MODES[triggerModeIdx] === 'OUTER_RING' && sticks.aim.mag >= OUTER_TRIGGER_THRESHOLD && !sticks.aim.firedThisDrag) {
+        fireShot();
+        sticks.aim.firedThisDrag = true;
+      }
+      if (sticks.aim.mag < OUTER_TRIGGER_THRESHOLD - 0.15) {
+        sticks.aim.firedThisDrag = false;
+      }
+    }
+  }
+}, { passive: false });
+
+function endTouch(e) {
+  for (const t of e.changedTouches) {
+    if (sticks.move.active && t.identifier === sticks.move.id) resetStick(sticks.move);
+    if (sticks.aim.active && t.identifier === sticks.aim.id) {
+      const holdDuration = performance.now() - sticks.aim.startTime;
+      const movedDist = Math.hypot(sticks.aim.cx - sticks.aim.ox, sticks.aim.cy - sticks.aim.oy);
+      if (TRIGGER_MODES[triggerModeIdx] === 'QUICK_TAP' && holdDuration < 220 && movedDist < 16) {
+        fireShot();
+      }
+      resetStick(sticks.aim);
+    }
+  }
+}
+canvas.addEventListener('touchend', endTouch);
+canvas.addEventListener('touchcancel', endTouch);
+
+canvas.addEventListener('mousedown', () => {
+  if (drawer.classList.contains('open')) drawer.classList.remove('open');
+});
+
+function startStick(s, t) {
+  s.active = true; s.id = t.identifier;
+  s.ox = s.cx = t.clientX; s.oy = s.cy = t.clientY;
+  s.dx = s.dy = s.mag = 0;
+  s.startTime = performance.now();
+}
+function moveStick(s, t) {
+  s.cx = t.clientX; s.cy = t.clientY;
+  const rx = s.cx - s.ox, ry = s.cy - s.oy;
+  const dist = Math.hypot(rx, ry);
+  if (dist > 0) {
+    const norm = Math.min(dist, STICK_R) / STICK_R;
+    s.mag = norm;
+    if (norm < DEADZONE) { s.dx = 0; s.dy = 0; }
+    else {
+      const scaled = (norm - DEADZONE) / (1 - DEADZONE);
+      s.dx = (rx / dist) * scaled;
+      s.dy = (ry / dist) * scaled;
+    }
+  }
+}
+function resetStick(s) { s.active = false; s.id = null; s.dx = 0; s.dy = 0; s.mag = 0; }
+
+function cycleTriggerMode() {
+  triggerModeIdx = (triggerModeIdx + 1) % TRIGGER_MODES.length;
+  const mode = TRIGGER_MODES[triggerModeIdx];
+  btnMobileTrigger.textContent = mode === 'OUTER_RING' ? 'Touch Trigger: Outer-Ring (M)' : 'Touch Trigger: Quick-Tap (M)';
+}
+
+// --- CQC SILENT TAKEDOWN ---
+function tryTakedown() {
+  if (!cqcCandidate || player.cqcTimer > 0) return;
+
+  // Initiate a brief 0.28s physical lunge & chokehold animation
+  player.cqcTimer = 0.28;
+  player.cqcTarget = cqcCandidate;
+  player.cqcStartX = player.x;
+  player.cqcStartY = player.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.aimFocus = 0;
+
+  // Freeze target immediately so they cannot turn around mid-takedown
+  cqcCandidate.stunTimer = 1.0;
+
+  // Very subtle close-range scuffle sound (only audible within 45px, practically silent!)
+  emitSound(cqcCandidate.x, cqcCandidate.y, 45, 'rgba(56, 189, 248, 0.3)');
+}
+
+// --- WEAPON & BALLISTICS ---
+function toggleSuppressor() {
+  player.suppressed = !player.suppressed;
+  btnSuppressor.textContent = `Suppressor: ${player.suppressed ? 'ON' : 'OFF'} (Q)`;
+  btnSuppressor.classList.toggle('active', player.suppressed);
+}
+
+function reload() {
+  if (player.ammo === player.magSize || player.reserveAmmo <= 0) return;
+  const needed = player.magSize - player.ammo;
+  const load = Math.min(needed, player.reserveAmmo);
+  player.ammo += load;
+  player.reserveAmmo -= load;
+  player.aimFocus = 0;
+  emitSound(player.x, player.y, 65, 'rgba(148, 163, 184, 0.35)');
+  updateHUD();
+}
+
+function fireShot() {
+  if (player.fireCooldown > 0 || player.cqcTimer > 0) return;
+  if (player.ammo <= 0) {
+    emitSound(player.x, player.y, 55, 'rgba(251, 191, 36, 0.4)');
+    player.fireCooldown = 0.2;
+    return;
+  }
+
+  player.ammo--;
+  player.fireCooldown = player.suppressed ? 0.32 : 0.25;
+  updateHUD();
+
+  const isLethalFocus = player.aimFocus >= 0.80;
+  const maxSpread = 0.38 * (1 - player.aimFocus) + player.recoilBloom;
+  const shotAngle = player.angle + (Math.random() - 0.5) * maxSpread;
+
+  const bulletSpeed = player.suppressed ? 920 : 1180;
+  const soundRadius = player.suppressed ? 95 : 520;
+  const kickback = player.suppressed ? 70 : 185;
+
+  bullets.push({
+    x: player.x + Math.cos(player.angle) * (player.radius + 6),
+    y: player.y + Math.sin(player.angle) * (player.radius + 6),
+    vx: Math.cos(shotAngle) * bulletSpeed,
+    vy: Math.sin(shotAngle) * bulletSpeed,
+    lethal: isLethalFocus,
+    life: 1.2
+  });
+
+  player.vx -= Math.cos(player.angle) * kickback;
+  player.vy -= Math.sin(player.angle) * kickback;
+  player.aimFocus = 0;
+  player.recoilBloom = Math.min(0.35, player.recoilBloom + 0.14);
+  camera.shake = player.suppressed ? 3 : 9;
+
+  emitSound(
+    player.x,
+    player.y,
+    soundRadius,
+    player.suppressed ? 'rgba(56, 189, 248, 0.45)' : 'rgba(239, 68, 68, 0.7)'
+  );
+}
+
+function emitSound(x, y, maxRadius, color) {
+  soundRipples.push({ x, y, r: 10, maxR: maxRadius, color, alpha: 1 });
+  for (const g of guards) {
+    if (g.stunTimer > 0) continue;
+    const d = Math.hypot(g.x - x, g.y - y);
+    if (d <= maxRadius) {
+      g.alert = 1.0;
+      g.state = 'INVESTIGATE';
+      g.targetX = x;
+      g.targetY = y;
+    }
+  }
+}
+
+function updateHUD() {
+  ammoDisplay.textContent = `AMMO: ${player.ammo}/${player.reserveAmmo}`;
+  ammoDisplay.style.color = player.ammo <= 2 ? '#f87171' : '#e4e4e7';
+}
+
+// --- HELPERS ---
+function angleDiff(a, b) {
+  let diff = b - a;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  return diff;
+}
+
+function lerpAngle(a, b, t) {
+  return a + angleDiff(a, b) * t;
+}
+
+function circleRectCollide(cx, cy, cr, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  const distSq = dx * dx + dy * dy;
+  if (distSq < cr * cr) {
+    const dist = Math.sqrt(distSq) || 0.001;
+    const overlap = cr - dist;
+    return { nx: dx / dist, ny: dy / dist, overlap };
+  }
+  return null;
+}
+
+function lineIntersectsRect(x1, y1, x2, y2, r) {
+  let t0 = 0, t1 = 1;
+  const dx = x2 - x1, dy = y2 - y1;
+  const checks = [
+    [-dx, x1 - r.x],
+    [dx, r.x + r.w - x1],
+    [-dy, y1 - r.y],
+    [dy, r.y + r.h - y1]
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) { if (q < 0) return false; }
+    else {
+      const t = q / p;
+      if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+      else { if (t < t0) return false; if (t < t1) t1 = t; }
+    }
+  }
+  return t0 <= t1;
+}
+
+function getVisibleGuards(maxRange) {
+  const visible = [];
+  for (const g of guards) {
+    const d = Math.hypot(g.x - player.x, g.y - player.y);
+    if (d > maxRange) continue;
+    const blocked = walls.some(w => lineIntersectsRect(player.x, player.y, g.x, g.y, w));
+    if (!blocked) visible.push(g);
+  }
+  visible.sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y));
+  return visible;
+}
+
+// --- MAIN UPDATE LOOP ---
+let lastTime = performance.now();
+
+function update(dt) {
+  if (player.fireCooldown > 0) player.fireCooldown -= dt;
+  player.recoilBloom = Math.max(0, player.recoilBloom - dt * 0.65);
+
+  // Handle active CQC Lunge Animation
+  if (player.cqcTimer > 0) {
+    player.cqcTimer -= dt;
+    const progress = 1 - Math.max(0, player.cqcTimer / 0.28);
+    if (player.cqcTarget) {
+      // Pull player smoothly into guard's back during takedown
+      const grabX = player.cqcTarget.x - Math.cos(player.cqcTarget.angle) * 20;
+      const grabY = player.cqcTarget.y - Math.sin(player.cqcTarget.angle) * 20;
+      player.x = player.cqcStartX + (grabX - player.cqcStartX) * progress;
+      player.y = player.cqcStartY + (grabY - player.cqcStartY) * progress;
+      player.angle = player.cqcTarget.angle;
+
+      if (player.cqcTimer <= 0) {
+        const idx = guards.indexOf(player.cqcTarget);
+        if (idx !== -1) guards.splice(idx, 1);
+        player.cqcTarget = null;
+        camera.shake = 3.5; // Subtle tactile thud when guard drops
+      }
+    }
+    return;
+  }
+
+  const isPreparingShot = sticks.aim.active || player.isHoldingKeyAim;
+
+  // 1. Movement
+  let moveX = sticks.move.dx;
+  let moveY = sticks.move.dy;
+  let speedCap = player.maxRunSpeed;
+
+  if (!sticks.move.active) {
+    if (keys['KeyW']) moveY -= 1;
+    if (keys['KeyS']) moveY += 1;
+    if (keys['KeyA']) moveX -= 1;
+    if (keys['KeyD']) moveX += 1;
+    const len = Math.hypot(moveX, moveY);
+    if (len > 1) { moveX /= len; moveY /= len; }
+    if (keys['ShiftLeft'] || keys['ShiftRight']) speedCap = player.silentWalkCap;
+  } else {
+    const tilt = Math.min(1, Math.hypot(moveX, moveY));
+    speedCap = player.maxRunSpeed * tilt;
+  }
+
+  if (isPreparingShot) {
+    speedCap = Math.min(speedCap, player.silentWalkCap * 0.9);
+  }
+
+  player.vx += moveX * player.accel * dt;
+  player.vy += moveY * player.accel * dt;
+  const damping = Math.exp(-player.friction * dt);
+  player.vx *= damping;
+  player.vy *= damping;
+
+  const currentSpeed = Math.hypot(player.vx, player.vy);
+  if (currentSpeed > speedCap && speedCap > 0) {
+    player.vx = (player.vx / currentSpeed) * speedCap;
+    player.vy = (player.vy / currentSpeed) * speedCap;
+  }
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  for (const w of walls) {
+    const col = circleRectCollide(player.x, player.y, player.radius, w);
+    if (col) {
+      player.x += col.nx * col.overlap;
+      player.y += col.ny * col.overlap;
+    }
+  }
+
+  // 2. Focus Charge
+  const finalSpeed = Math.hypot(player.vx, player.vy);
+  if (isPreparingShot) {
+    const chargeRate = finalSpeed < 20 ? 1.85 : 0.9;
+    player.aimFocus = Math.min(1, player.aimFocus + chargeRate * dt);
+  } else {
+    player.aimFocus = Math.max(0, player.aimFocus - 2.8 * dt);
+  }
+
+  const isLethalReady = player.aimFocus >= 0.8;
+  btnFire.classList.toggle('ready', isLethalReady);
+
+  if (isLethalReady) {
+    focusStatus.textContent = 'LOCKED';
+    focusStatus.style.color = '#4ade80';
+  } else if (isPreparingShot) {
+    focusStatus.textContent = `${Math.round(player.aimFocus * 100)}%`;
+    focusStatus.style.color = '#fbbf24';
+  } else {
+    focusStatus.textContent = 'AIM';
+    focusStatus.style.color = '#94a3b8';
+  }
+
+  // 3. Footstep Acoustics
+  let compromised = guards.some(g => g.alert >= 1 && g.state === 'SPOTTED');
+  if (!compromised) {
+    if (finalSpeed > player.silentWalkCap + 10) {
+      stealthStatus.textContent = 'LOUD';
+      stealthStatus.style.color = '#fbbf24';
+      player.stepTimer -= dt * (finalSpeed / 120);
+      if (player.stepTimer <= 0) {
+        player.stepTimer = 0.85;
+        const noiseR = ((finalSpeed - player.silentWalkCap) / (player.maxRunSpeed - player.silentWalkCap)) * 210 + 40;
+        emitSound(player.x, player.y, noiseR, 'rgba(250, 204, 21, 0.35)');
+      }
+    } else {
+      stealthStatus.textContent = 'SILENT';
+      stealthStatus.style.color = '#4ade80';
+    }
+  }
+
+  // 4. Evaluate CQC Rear Blind-Spot Eligibility
+  cqcCandidate = null;
+  let bestCqcDist = 54; // Melee reach in pixels
+  for (const g of guards) {
+    if (g.state === 'SPOTTED') continue; // Cannot stealth-takedown a guard actively fighting you
+    const d = Math.hypot(player.x - g.x, player.y - g.y);
+    if (d <= bestCqcDist) {
+      // Check if player is behind the guard (guard's rear 130-degree blind spot)
+      const guardBackAngle = g.angle + Math.PI;
+      const angleFromGuardToPlayer = Math.atan2(player.y - g.y, player.x - g.x);
+      if (Math.abs(angleDiff(guardBackAngle, angleFromGuardToPlayer)) < 1.15) {
+        const blocked = walls.some(w => lineIntersectsRect(player.x, player.y, g.x, g.y, w));
+        if (!blocked) {
+          bestCqcDist = d;
+          cqcCandidate = g;
+        }
+      }
+    }
+  }
+  btnTakedown.style.display = cqcCandidate ? 'inline-block' : 'none';
+
+  // 5. Aiming
+  const hasMove = Math.hypot(moveX, moveY) > 0.1;
+  lockedTarget = null;
+
+  if (sticks.aim.active) {
+    const stickMag = Math.hypot(sticks.aim.dx, sticks.aim.dy);
+    if (stickMag > 0.1) {
+      let desiredA = Math.atan2(sticks.aim.dy, sticks.aim.dx);
+      const visible = getVisibleGuards(380);
+      let bestGuard = null;
+      let bestAngleDiff = 0.28;
+      for (const g of visible) {
+        const ga = Math.atan2(g.y - player.y, g.x - player.x);
+        const diff = Math.abs(angleDiff(desiredA, ga));
+        if (diff < bestAngleDiff) {
+          bestAngleDiff = diff;
+          bestGuard = g;
+        }
+      }
+      if (bestGuard) {
+        lockedTarget = bestGuard;
+        desiredA = Math.atan2(bestGuard.y - player.y, bestGuard.x - player.x);
+      }
+      player.angle = lerpAngle(player.angle, desiredA, 1 - Math.exp(-player.turnSpeed * dt));
+    }
+  } else {
+    const visible = getVisibleGuards(380);
+    if (visible.length > 0) {
+      lockedTarget = visible[0];
+      const targetA = Math.atan2(lockedTarget.y - player.y, lockedTarget.x - player.x);
+      player.angle = lerpAngle(player.angle, targetA, 1 - Math.exp(-player.turnSpeed * dt));
+    } else if (hasMove) {
+      const walkA = Math.atan2(moveY, moveX);
+      player.angle = lerpAngle(player.angle, walkA, 1 - Math.exp(-(player.turnSpeed * 0.75) * dt));
+    }
+  }
+
+  // 6. Bullets
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.life -= dt;
+
+    let hit = b.life <= 0;
+    for (const w of walls) {
+      if (b.x > w.x && b.x < w.x + w.w && b.y > w.y && b.y < w.y + w.h) {
+        hit = true;
+        emitSound(b.x, b.y, 70, 'rgba(248, 113, 113, 0.4)');
+        break;
+      }
+    }
+    for (let j = guards.length - 1; j >= 0; j--) {
+      const g = guards[j];
+      if (Math.hypot(b.x - g.x, b.y - g.y) < 18) {
+        if (b.lethal) {
+          guards.splice(j, 1);
+        } else {
+          g.stunTimer = 1.6;
+          g.alert = 1.0;
+          g.state = 'SPOTTED';
+          g.targetX = player.x;
+          g.targetY = player.y;
+          emitSound(g.x, g.y, 260, 'rgba(239, 68, 68, 0.65)');
+          stealthStatus.textContent = 'SPOTTED!';
+          stealthStatus.style.color = '#ef4444';
+        }
+        hit = true;
+        break;
+      }
+    }
+    if (hit) bullets.splice(i, 1);
+  }
+
+  // 7. Sound Ripples
+  for (let i = soundRipples.length - 1; i >= 0; i--) {
+    const s = soundRipples[i];
+    s.r += (s.maxR - s.r) * Math.min(1, dt * 8) + 90 * dt;
+    s.alpha = 1 - (s.r / s.maxR);
+    if (s.r >= s.maxR) soundRipples.splice(i, 1);
+  }
+
+  // 8. Guards AI
+  for (const g of guards) {
+    if (g.stunTimer > 0) { g.stunTimer -= dt; continue; }
+    g.timer += dt;
+    if (g.state === 'PATROL') {
+      g.angle = g.baseAngle + Math.sin(g.timer * 0.9) * 0.65;
+    } else if (g.state === 'INVESTIGATE' || g.state === 'SPOTTED') {
+      const targetA = Math.atan2(g.targetY - g.y, g.targetX - g.x);
+      g.angle = lerpAngle(g.angle, targetA, 1 - Math.exp(-5 * dt));
+    }
+
+    const dx = player.x - g.x;
+    const dy = player.y - g.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 240) {
+      const angleToPlayer = Math.atan2(dy, dx);
+      if (Math.abs(angleDiff(g.angle, angleToPlayer)) < 0.48) {
+        const blocked = walls.some(w => lineIntersectsRect(g.x, g.y, player.x, player.y, w));
+        if (!blocked) {
+          g.alert = Math.min(1, g.alert + dt * 2.2);
+          g.targetX = player.x;
+          g.targetY = player.y;
+          g.angle = lerpAngle(g.angle, angleToPlayer, 1 - Math.exp(-10 * dt));
+          if (g.alert >= 1) {
+            g.state = 'SPOTTED';
+            stealthStatus.textContent = 'SPOTTED!';
+            stealthStatus.style.color = '#ef4444';
+          }
+        }
+      }
+    }
+  }
+
+  // 9. Camera
+  camera.shake = Math.max(0, camera.shake - dt * 35);
+  const shakeX = (Math.random() - 0.5) * camera.shake;
+  const shakeY = (Math.random() - 0.5) * camera.shake;
+  const lead = isPreparingShot ? 55 : 30;
+  const targetCamX = (player.x - width / 2) + Math.cos(player.angle) * lead;
+  const targetCamY = (player.y - height / 2) + Math.sin(player.angle) * lead;
+  camera.x += (targetCamX - camera.x) * (1 - Math.exp(-6 * dt)) + shakeX;
+  camera.y += (targetCamY - camera.y) * (1 - Math.exp(-6 * dt)) + shakeY;
+}
+
+// --- RENDER ---
+function draw() {
+  ctx.fillStyle = '#0f0f12';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  ctx.translate(-camera.x, -camera.y);
+
+  // Grid
+  ctx.strokeStyle = '#1c1c21';
+  ctx.lineWidth = 1;
+  const gx0 = Math.floor(camera.x / 60) * 60;
+  const gy0 = Math.floor(camera.y / 60) * 60;
+  ctx.beginPath();
+  for (let x = gx0; x < camera.x + width + 60; x += 60) { ctx.moveTo(x, camera.y); ctx.lineTo(x, camera.y + height); }
+  for (let y = gy0; y < camera.y + height + 60; y += 60) { ctx.moveTo(camera.x, y); ctx.lineTo(camera.x + width, y); }
+  ctx.stroke();
+
+  // Sound Ripples
+  for (const s of soundRipples) {
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = Math.max(0, s.alpha);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Walls
+  ctx.fillStyle = '#27272a';
+  ctx.strokeStyle = '#52525b';
+  ctx.lineWidth = 2;
+  for (const w of walls) {
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.strokeRect(w.x, w.y, w.w, w.h);
+  }
+
+  // Guards & Rear Blind-Spot Takedown Arc
+  for (const g of guards) {
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(g.angle);
+
+    // Subtle rear blind-spot arc (shows exact CQC takedown zone when close)
+    if (g.state !== 'SPOTTED') {
+      const isTarget = cqcCandidate === g;
+      ctx.fillStyle = isTarget ? 'rgba(56, 189, 248, 0.28)' : 'rgba(56, 189, 248, 0.06)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 54, Math.PI - 1.15, Math.PI + 1.15);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Front Vision Cone
+    if (g.stunTimer <= 0) {
+      ctx.fillStyle = g.alert > 0.5 ? 'rgba(239, 68, 68, 0.25)' : 'rgba(250, 204, 21, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 240, -0.48, 0.48);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Guard Body
+    ctx.fillStyle = g.stunTimer > 0 ? '#a855f7' : (g.alert > 0.5 ? '#ef4444' : '#eab308');
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Ranged Aim Focus Ring
+    if (lockedTarget === g && !cqcCandidate) {
+      const outerR = 44 - (player.aimFocus * 24);
+      const isReady = player.aimFocus >= 0.8;
+      ctx.strokeStyle = isReady ? '#4ade80' : '#fbbf24';
+      ctx.lineWidth = isReady ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Bullets
+  ctx.fillStyle = '#fef08a';
+  for (const b of bullets) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.lethal ? 4 : 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Player & Dynamic Focus Cone
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+
+  if (player.cqcTimer <= 0 && !cqcCandidate) {
+    const coneAngle = 0.02 + 0.34 * (1 - player.aimFocus) + player.recoilBloom;
+    const isReady = player.aimFocus >= 0.8;
+    ctx.fillStyle = isReady ? 'rgba(74, 222, 128, 0.22)' : 'rgba(56, 189, 248, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 260, -coneAngle, coneAngle);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = isReady ? 'rgba(74, 222, 128, 0.7)' : 'rgba(56, 189, 248, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(-coneAngle) * 260, Math.sin(-coneAngle) * 260);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(coneAngle) * 260, Math.sin(coneAngle) * 260);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#3b82f6';
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#e4e4e7';
+  ctx.fillRect(player.radius - 2, -3, 10, 6);
+  if (player.suppressed) {
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(player.radius + 8, -4, 12, 8);
+  }
+  ctx.restore();
+
+  ctx.restore();
+
+  // Touch Virtual Sticks
+  drawStick(sticks.move, 'rgba(59, 130, 246, 0.45)', false);
+  drawStick(sticks.aim, 'rgba(250, 204, 21, 0.5)', TRIGGER_MODES[triggerModeIdx] === 'OUTER_RING');
+}
+
+function drawStick(s, color, showOuterTriggerRing) {
+  if (!s.active) return;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(s.ox, s.oy, STICK_R * 0.85, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (showOuterTriggerRing) {
+    ctx.strokeStyle = s.mag >= OUTER_TRIGGER_THRESHOLD ? '#ef4444' : 'rgba(239, 68, 68, 0.55)';
+    ctx.lineWidth = s.mag >= OUTER_TRIGGER_THRESHOLD ? 3.5 : 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(s.ox, s.oy, STICK_R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(s.ox + s.dx * STICK_R, s.oy + s.dy * STICK_R, 18, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+initScenario();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

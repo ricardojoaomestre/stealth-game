@@ -1,0 +1,100 @@
+const radians = degrees => degrees * Math.PI / 180;
+
+export const LOOP = { step: 1 / 120, maxFrame: 0.05 };
+
+export const MOVEMENT = {
+  radius: 16,
+  acceleration: 2600,
+  friction: 15,
+  maxRunSpeed: 340,
+  silentWalkCap: 145,
+  aimWalkScale: 0.9,
+};
+
+export const AIM = {
+  stationarySpeed: 20,
+  stationaryRate: 1.85,
+  movingRate: 0.9,
+  decay: 2.8,
+  lockThreshold: 0.80,
+  turnSpeed: 16,
+  range: 380,
+  assistArc: 0.28,
+  lockAssistArc: 0.12,
+  coneRange: 260,
+  coneMin: 0.02,
+  coneUnfocused: 0.34,
+};
+
+export const WEAPON = {
+  magazine: 6,
+  reserve: 12,
+  bulletLife: 1.2,
+  dryCooldown: 0.2,
+  spread: 0.38,
+  maxBloom: 0.35,
+  bloomDecay: 0.65,
+  suppressed: { speed: 920, sound: 95, kick: 70, cooldown: 0.32, bloom: 0.10, trauma: 0.36 },
+  loud: { speed: 1180, sound: 520, kick: 185, cooldown: 0.25, bloom: 0.14, trauma: 0.70 },
+};
+
+export const DISTRACTION = {
+  coins: 3,
+  maxDistance: 280,
+  facingDistance: 220,
+  flightTime: 0.45,
+  radius: 3,
+  restitution: 0.5,
+};
+
+export const CQC = {
+  reach: 54,
+  halfArc: radians(130 / 2),
+  duration: 0.28,
+  grabOffset: 20,
+  trauma: 0.40,
+};
+
+export const GUARD = {
+  radius: 16,
+  hitRadius: 18,
+  visionRange: 240,
+  visionHalfArc: 0.48,
+  suspicionRate: 2.2,
+  suspicionDecay: 1,
+  sweepRate: 0.9,
+  sweepArc: 0.65,
+  investigateTurn: 5,
+  trackingTurn: 10,
+  investigateDuration: 3,
+  investigateSpeed: 105,
+  grazeStun: 1.6,
+};
+
+export const SOUND = {
+  scuffle: 45,
+  dry: 55,
+  reload: 65,
+  impact: 70,
+  coin: 180,
+  shout: 260,
+  stepMin: 40,
+  stepMax: 250,
+  stepInterval: 0.85,
+  stepReferenceSpeed: 120,
+  rippleStart: 10,
+  rippleEase: 8,
+  rippleMinSpeed: 90,
+};
+
+export const INPUT = {
+  stickRadius: 58,
+  deadzone: 0.12,
+  outerTrigger: 0.90,
+  triggerHysteresis: 0.15,
+  quickTapMs: 220,
+  quickTapTravel: 16,
+  pointerIdleMs: 500,
+};
+
+export const CAMERA = { lead: 30, aimLead: 55, damping: 6, traumaDecay: 3.2, shakePixels: 20 };
