@@ -39,17 +39,18 @@ export function emitSound(world, x, y, maxRadius, kind) {
   if (heard && kind === 'loud') rememberPlayerPosition(world, point);
 }
 
+export const isFootstepLoud = player => !player.lunge && player.speed > SOUND.stepThreshold;
+
 export function updateFootsteps(world, dt) {
   const { player } = world;
-  const { silentWalkCap, maxRunSpeed } = MOVEMENT;
-  if (player.speed <= silentWalkCap || player.lunge) {
+  if (!isFootstepLoud(player)) {
     player.stepTimer = 0;
     return;
   }
   player.stepTimer -= dt * player.speed / SOUND.stepReferenceSpeed;
   if (player.stepTimer > 0) return;
   player.stepTimer += SOUND.stepInterval;
-  const loudness = clamp((player.speed - silentWalkCap) / (maxRunSpeed - silentWalkCap), 0, 1);
+  const loudness = clamp((player.speed - SOUND.stepThreshold) / (MOVEMENT.maxRunSpeed - SOUND.stepThreshold), 0, 1);
   const radius = SOUND.stepMin + (SOUND.stepMax - SOUND.stepMin) * loudness;
   emitSound(world, player.x, player.y, radius, 'step');
 }

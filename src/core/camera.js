@@ -1,4 +1,4 @@
-import { CAMERA } from '../config.js';
+import { CAMERA, VISIBILITY } from '../config.js';
 import { clamp, damp, hasLineOfSight } from './math.js';
 
 const viewportZoom = ({ width }) => width < CAMERA.compactWidth ? CAMERA.compactZoom : 1;
@@ -37,14 +37,14 @@ export function addTrauma(camera, amount) {
 }
 
 export function updateCamera(camera, player, viewport, aiming, dt, peek = null, walls = []) {
-  const lead = peek ? CAMERA.peekLead : aiming ? CAMERA.aimLead : CAMERA.lead;
-  const { x, y } = destination(player, viewport, camera.zoom, lead);
+  const { x, y } = destination(player, viewport, camera.zoom, peek ? 0 : aiming ? CAMERA.aimLead : CAMERA.lead);
+  const peekScale = CAMERA.peekLead / VISIBILITY.peekOffset;
   const blend = damp(CAMERA.damping, dt);
-  camera.x += (x - camera.x) * blend;
-  camera.y += (y - camera.y) * blend;
+  camera.x += (x + (peek?.x ?? 0) * peekScale - camera.x) * blend;
+  camera.y += (y + (peek?.y ?? 0) * peekScale - camera.y) * blend;
   const peekX = camera.peekX + ((peek?.x ?? 0) - camera.peekX) * blend;
   const peekY = camera.peekY + ((peek?.y ?? 0) - camera.peekY) * blend;
-  // An old offset can become blocked when moving or swinging aim around a corner.
+  // An old offset can become blocked when the player moves to another edge.
   const clear = peekX ** 2 + peekY ** 2 > 1e-8 &&
     hasLineOfSight(player.x, player.y, player.x + peekX, player.y + peekY, walls);
   camera.peekX = clear ? peekX : 0;

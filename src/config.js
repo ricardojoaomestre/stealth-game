@@ -7,9 +7,8 @@ export const MOVEMENT = {
   acceleration: 1300,
   friction: 15,
   driveFriction: 7,
-  maxRunSpeed: 155,
-  silentWalkCap: 78,
-  crouchSpeed: 45,
+  defaultWalkSpeed: 88,
+  maxRunSpeed: 175,
   aimWalkScale: 0.9,
 };
 
@@ -126,6 +125,7 @@ export const SOUND = {
   stepMin: 40,
   stepMax: 250,
   stepInterval: 0.85,
+  stepThreshold: 90,
   stepReferenceSpeed: 120,
   rippleStart: 10,
   rippleEase: 8,
@@ -161,7 +161,7 @@ export const INPUT = {
 };
 
 export const CAMERA = {
-  lead: 30, aimLead: 55, peekLead: 125,
+  lead: 30, aimLead: 55, peekLead: 135,
   compactWidth: 950, compactZoom: 0.72,
   damping: 6, traumaDecay: 3.2, shakePixels: 20,
 };
@@ -169,8 +169,8 @@ export const CAMERA = {
 export const VISIBILITY = {
   clearRadius: 260,
   shadowRadius: 520,
-  peekCornerDistance: 48,
-  peekOffset: 18,
+  peekCornerDistance: 42,
+  peekOffset: 26,
   peripheralRadius: 55,
   shadowRgb: '8, 8, 12',
   shadowOpacity: 0.88,

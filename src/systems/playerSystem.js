@@ -8,6 +8,7 @@ import { emitSound, updateFootsteps } from './acoustics.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { disableCamera } from './securitySystem.js';
+import { cornerPeek } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
 
@@ -57,9 +58,8 @@ function movePlayer(world, movement, aiming, dt) {
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
     MOVEMENT.maxRunSpeed * (tilt || 1),
-    player.crouched ? MOVEMENT.crouchSpeed : Infinity,
-    silent ? MOVEMENT.silentWalkCap : Infinity,
-    aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
+    silent ? MOVEMENT.defaultWalkSpeed : Infinity,
+    aiming ? MOVEMENT.defaultWalkSpeed * MOVEMENT.aimWalkScale : Infinity,
   );
   // Use lighter drag under input so the lower thrust can still reach the sprint cap.
   const friction = Math.exp(-(tilt ? MOVEMENT.driveFriction : MOVEMENT.friction) * dt);
@@ -143,6 +143,7 @@ export function updatePlayer(world, controls, dt) {
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
   player.bloom = Math.max(0, player.bloom - WEAPON.bloomDecay * dt);
   if (player.lunge) {
+    world.peekCandidate = null;
     updateLunge(world, dt);
     return;
   }
@@ -158,6 +159,7 @@ export function updatePlayer(world, controls, dt) {
   const stickTurn = INPUT.minAimTurnScale + (1 - INPUT.minAimTurnScale) * (aim.strength ?? 1);
   player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : stickTurn), dt));
   world.aimTarget = resolved?.target ?? null;
+  world.peekCandidate = cornerPeek(player, world.walls);
   updateFootsteps(world, dt);
 }
 

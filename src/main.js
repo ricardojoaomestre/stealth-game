@@ -8,18 +8,18 @@ import { createGameAudio } from './systems/audio.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
 import { createLevelManager } from './systems/levelManager.js';
-import { drawMission, drawMissionBearing, missionEnded, updateMission } from './systems/missionSystem.js';
+import { drawMission, drawMissionBearing, missionEnded, startObjectiveInteraction, updateMission } from './systems/missionSystem.js';
 import {
   fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
 import {
   drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, startSabotage, updateSecurity,
 } from './systems/securitySystem.js';
-import { cornerPeek, createVisibility, drawDarkness, drawPeripheralHalo, visibilityPath } from './systems/visibilitySystem.js';
+import { createVisibility, drawDarkness, drawPeekSightline, drawPeripheralHalo, visibilityPath } from './systems/visibilitySystem.js';
 import { createHud } from './ui/hud.js';
 
 const canvas = document.querySelector('#game');
-const shell = document.querySelector('#game-shell');
+const hudArea = document.querySelector('.hud-area');
 const ctx = canvas.getContext('2d');
 const hud = createHud();
 const audio = createGameAudio();
@@ -33,12 +33,11 @@ window.addEventListener('click', audio.unlock, true);
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
 const coarsePortrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
-const viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
+const viewport = { width: window.innerWidth, height: window.innerHeight };
 const levels = createLevelManager(viewport);
 let world = levels.world;
 let view = cameraView(world.camera, motion.matches);
 let rotationRequired = false;
-let peeking = false;
 let last = null;
 let accumulator = 0;
 
@@ -48,7 +47,7 @@ function syncRotationPause() {
   if (paused !== rotationRequired) {
     rotationRequired = paused;
     document.documentElement.classList.toggle('rotation-required', paused);
-    shell.inert = paused;
+    canvas.inert = hudArea.inert = paused;
     input.reset();
     last = null;
     accumulator = 0;
@@ -58,20 +57,20 @@ function syncRotationPause() {
 function showLevel(focus = true) {
   world = levels.world;
   view = cameraView(world.camera, motion.matches);
-  peeking = false;
   input.reset();
   hud.showLevel(levels, focus);
 }
 
 function resize() {
   syncRotationPause();
-  const { width, height } = canvas.getBoundingClientRect();
+  const { clientWidth: width, clientHeight: height } = canvas;
   if (!width || !height) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const pixelWidth = Math.round(width * dpr);
   const pixelHeight = Math.round(height * dpr);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+  if (width === viewport.width && height === viewport.height) return;
   resizeCamera(world.camera, viewport, { width, height });
   Object.assign(viewport, { width, height });
   view = cameraView(world.camera, motion.matches);
@@ -80,6 +79,7 @@ function resize() {
 resize();
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', resize);
 coarse.addEventListener('change', syncRotationPause);
 coarsePortrait.addEventListener('change', syncRotationPause);
 hud.bind(input.enqueue, {
@@ -87,10 +87,12 @@ hud.bind(input.enqueue, {
   next() { if (levels.advance()) showLevel(); },
   replay() { levels.replay(); showLevel(); },
   sandbox(enabled) { levels.setSandbox(enabled); hud.updateSelector(levels); },
-});
+}, input.setPeekHeld);
 showLevel(false);
 
 function tick(now, dt) {
+  const movement = input.getMovement();
+  const moving = movement.tilt > 0;
   for (const action of input.drainActions()) {
     if (missionEnded(world.mission) && action.type !== 'reset' && action.type !== 'autoLock') continue;
     switch (action.type) {
@@ -111,12 +113,6 @@ function tick(now, dt) {
       case 'suppressor':
         world.player.suppressed = !world.player.suppressed;
         break;
-      case 'crouch':
-        world.player.crouched = !world.player.crouched;
-        break;
-      case 'peek':
-        peeking = !peeking;
-        break;
       case 'reload':
         reload(world);
         break;
@@ -124,7 +120,12 @@ function tick(now, dt) {
         tryTakedown(world);
         break;
       case 'interact':
-        if (!startSabotage(world)) tryTakedown(world);
+        if (!startSabotage(world) && !startObjectiveInteraction(world, moving)) tryTakedown(world);
+        break;
+      case 'objective':
+      case 'hack':
+      case 'open':
+        startObjectiveInteraction(world, moving, { hack: 'SABOTAGE', open: 'INTEL' }[action.type]);
         break;
       case 'sabotage':
         startSabotage(world);
@@ -143,7 +144,6 @@ function tick(now, dt) {
 
   if (missionEnded(world.mission)) return;
   const aiming = input.isAiming();
-  const movement = input.getMovement();
   updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
   updateBullets(world, dt);
   updateDistractions(world, dt, audio.clink);
@@ -152,9 +152,9 @@ function tick(now, dt) {
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   const cameraAiming = aiming && !world.player.lunge;
-  const peek = !world.player.lunge && (cameraAiming || peeking) ? cornerPeek(world.player, world.walls) : null;
+  const peek = input.isPeeking() ? world.peekCandidate : null;
   updateCamera(world.camera, world.player, viewport, cameraAiming, dt, peek, world.walls);
-  updateMission(world, dt, movement.tilt > 0);
+  updateMission(world, dt, moving);
   if (missionEnded(world.mission)) {
     levels.recordCompletion();
     hud.updateSelector(levels);
@@ -275,7 +275,6 @@ function drawPlayer(player, showCone) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
   }
-  if (player.crouched) ctx.scale(1, 0.78);
   ring(0, 0, player.radius, null, 0, '#3b82f6');
   ctx.fillStyle = '#e4e4e7';
   ctx.fillRect(player.radius - 2, -3, 10, 6);
@@ -365,12 +364,16 @@ function render(now) {
   ctx.restore();
 
   drawDarkness(ctx, sight, origin, view, worldViewport);
+  drawPeekSightline(ctx, player, origin);
   ctx.restore();
 
   drawMissionBearing(ctx, world, view, viewport, hud.height());
-  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, !player.crouched && INPUT.sprintThreshold, '#7dd3fc');
+  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
-  hud.update(world, { aiming, peeking, quickTap: input.quickTap, outerRingFire: input.outerRingFire }, levels);
+  hud.update(world, {
+    aiming, peeking: input.isPeeking() && !!world.peekCandidate, moving: input.getMovement().tilt > 0,
+    quickTap: input.quickTap, outerRingFire: input.outerRingFire,
+  }, levels);
 }
 
 document.addEventListener('visibilitychange', () => {

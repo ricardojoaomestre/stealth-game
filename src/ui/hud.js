@@ -1,6 +1,7 @@
-import { MOVEMENT, SECURITY } from '../config.js';
+import { SECURITY, WEAPON } from '../config.js';
+import { isFootstepLoud } from '../systems/acoustics.js';
 import { hasAlertSight } from '../systems/guardAwareness.js';
-import { currentObjective, missionEnded, stealthRating } from '../systems/missionSystem.js';
+import { currentObjective, missionEnded, objectiveInReach, stealthRating } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
 import { facilityAlarmActive, sabotageCandidate } from '../systems/securitySystem.js';
 
@@ -22,20 +23,66 @@ function formatElapsed(seconds) {
 }
 
 function bindTap(button, activate) {
+  const touches = new Set();
   let touchRelease = -Infinity;
   // Secondary touches may not produce a click while another finger holds the aim stick.
+  button.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' && !button.disabled) touches.add(event.pointerId);
+  });
+  const cancel = event => touches.delete(event.pointerId);
+  button.addEventListener('pointercancel', cancel);
+  button.addEventListener('lostpointercapture', cancel);
   button.addEventListener('pointerup', event => {
     if (event.pointerType !== 'touch') return;
     touchRelease = event.timeStamp;
+    if (!touches.delete(event.pointerId) || button.disabled) return;
     const { left, right, top, bottom } = button.getBoundingClientRect();
-    if (!button.disabled && event.clientX >= left && event.clientX <= right &&
+    if (event.clientX >= left && event.clientX <= right &&
         event.clientY >= top && event.clientY <= bottom) activate(true);
   });
   button.addEventListener('click', event => {
+    if (button.disabled) return;
     const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
     if (event.detail > 0 && (touch || !event.pointerType) && event.timeStamp - touchRelease < 500) return;
     activate(touch);
   });
+}
+
+function bindHold(root, button, setHeld) {
+  let pointer = null, key = null;
+  const release = () => {
+    const id = pointer;
+    pointer = key = null;
+    if (id !== null && button.hasPointerCapture(id)) button.releasePointerCapture(id);
+    setHeld(false);
+  };
+  button.addEventListener('pointerdown', event => {
+    if (button.disabled || event.button !== 0 || pointer !== null || key !== null) return;
+    pointer = event.pointerId;
+    button.setPointerCapture(pointer);
+    setHeld(true);
+  });
+  const endPointer = event => { if (pointer === event.pointerId) release(); };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    root.addEventListener(type, endPointer, true);
+    button.addEventListener(type, endPointer);
+  }
+  button.addEventListener('keydown', event => {
+    if (button.disabled || !['Space', 'Enter'].includes(event.code)) return;
+    event.preventDefault();
+    if (event.repeat || key !== null || pointer !== null) return;
+    key = event.code;
+    setHeld(true);
+  });
+  button.addEventListener('keyup', event => {
+    if (event.code !== key) return;
+    event.preventDefault();
+    release();
+  });
+  button.addEventListener('blur', () => { if (key !== null) release(); });
+  root.defaultView?.addEventListener('blur', release);
+  root.addEventListener('visibilitychange', () => { if (root.hidden) release(); });
+  return release;
 }
 
 export function createHud(root = document) {
@@ -43,14 +90,10 @@ export function createHud(root = document) {
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
   const stealth = byId('stealth-status');
-  const alarm = byId('alarm-status');
+  const alert = byId('alert-status');
   const focus = byId('focus-status');
-  const fire = byId('btn-fire');
-  const peek = byId('btn-peek');
-  const crouch = byId('btn-crouch');
-  const coin = byId('btn-coin');
-  const takedown = byId('btn-takedown');
-  const sabotage = byId('btn-sabotage');
+  const actions = Object.fromEntries(['fire', 'peek', 'coin', 'reload', 'takedown', 'sabotage', 'hack', 'open']
+    .map(name => [name, { button: byId(`btn-${name}`), prompt: byId(`key-${name}`) }]));
   const trigger = byId('btn-trigger');
   const outerRing = byId('btn-outer-ring');
   const autoLock = byId('btn-auto-lock');
@@ -63,23 +106,39 @@ export function createHud(root = document) {
   const intro = byId('mission-intro');
   const objective = byId('mission-status');
   const summary = byId('mission-summary');
+  const debrief = byId('summary-debrief');
+  const missionPicker = byId('summary-picker');
+  const missionChoices = byId('summary-missions');
+  const levelSelect = byId('btn-level-select');
   const next = byId('btn-next-mission');
   const title = byId('summary-title');
   const rating = byId('summary-rating');
   const shots = byId('summary-shots');
   const takedowns = byId('summary-takedowns');
   const time = byId('summary-time');
-  const alarms = byId('summary-alarms');
-  let choosingAfterMission = false;
+  const reason = byId('summary-reason');
+  let releasePeek = () => {};
+  let levelManager;
 
   function showDrawer(open) {
-    if (!open) choosingAfterMission = false;
     drawer.hidden = !open;
     menu.setAttribute('aria-expanded', String(open));
   }
 
+  function showDebrief() {
+    debrief.hidden = false;
+    missionPicker.hidden = true;
+    summary.setAttribute('aria-labelledby', 'summary-title');
+    summary.setAttribute('aria-describedby', 'summary-reason');
+  }
+
   menu.addEventListener('click', () => showDrawer(drawer.hidden));
-  summary.addEventListener('cancel', event => event.preventDefault());
+  summary.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (missionPicker.hidden) return;
+    showDebrief();
+    levelSelect.focus({ preventScroll: true });
+  });
   root.addEventListener('keydown', event => {
     if (event.code !== 'Escape' || drawer.hidden) return;
     showDrawer(false);
@@ -87,6 +146,7 @@ export function createHud(root = document) {
   });
 
   function updateSelector(levels) {
+    levelManager = levels;
     const options = levels.options().map(({ id, codeName, unlocked, completed, bestRating }) => {
       const option = select.ownerDocument.createElement('option');
       option.value = id;
@@ -101,19 +161,35 @@ export function createHud(root = document) {
   }
 
   function updateSummary(mission, levels) {
-    if (!missionEnded(mission) || summary.open || choosingAfterMission) return;
+    if (!missionEnded(mission) || summary.open) return;
     intro.hidden = true;
     showDrawer(false);
+    releasePeek();
+    showDebrief();
+    const complete = mission.phase === 'COMPLETE';
     byId('summary-mission').textContent = levels.current.codeName;
-    title.textContent = mission.phase === 'COMPLETE' ? 'Mission complete' : 'Mission compromised';
+    summary.dataset.outcome = complete ? 'success' : 'failure';
+    title.textContent = complete ? 'MISSION COMPLETE' : 'MISSION COMPROMISED';
+    reason.textContent = complete ? 'Extraction confirmed' : mission.failureReason ?? 'Mission failed';
     rating.textContent = stealthRating(mission.metrics);
     shots.textContent = String(mission.metrics.shotsFired);
     takedowns.textContent = String(mission.metrics.takedowns);
-    alarms.textContent = String(mission.metrics.alarms);
     time.textContent = `${formatElapsed(mission.elapsed)} / ${formatElapsed(levels.current.parTime)} par`;
     next.hidden = !levels.next;
-    next.disabled = mission.phase !== 'COMPLETE';
+    next.disabled = !complete;
     summary.showModal();
+    summary.scrollTop = 0;
+  }
+
+  function actionState(name, available, contextual = false) {
+    const { button, prompt } = actions[name];
+    if (button.disabled === available) button.disabled = !available;
+    if (contextual) {
+      if (button.hidden === available) button.hidden = !available;
+      if (prompt.hidden === available) prompt.hidden = !available;
+    }
+    const disabled = String(!available);
+    if (prompt.getAttribute('aria-disabled') !== disabled) prompt.setAttribute('aria-disabled', disabled);
   }
 
   return {
@@ -122,6 +198,7 @@ export function createHud(root = document) {
     updateSelector,
     showLevel(levels, focus) {
       if (summary.open) summary.close();
+      releasePeek();
       showDrawer(false);
       updateSelector(levels);
       if (focus) byId('game').focus({ preventScroll: true });
@@ -132,22 +209,36 @@ export function createHud(root = document) {
       void intro.offsetWidth;
       intro.hidden = false;
     },
-    bind(enqueue, progression) {
+    bind(enqueue, progression, setPeekHeld = () => {}) {
+      releasePeek = bindHold(root, actions.peek.button, setPeekHeld);
       select.addEventListener('change', () => progression.select(select.value));
       sandbox.addEventListener('change', () => progression.sandbox(sandbox.checked));
       next.addEventListener('click', progression.next);
       byId('btn-play-again').addEventListener('click', progression.replay);
-      byId('btn-level-select').addEventListener('click', () => {
-        choosingAfterMission = true;
-        summary.close();
-        showDrawer(true);
-        drawer.scrollTop = 0;
-        select.focus({ preventScroll: true });
+      levelSelect.addEventListener('click', () => {
+        const choices = levelManager.options().map(({ id, codeName, unlocked, bestRating }) => {
+          const button = root.createElement('button');
+          button.type = 'button';
+          button.className = 'pill';
+          button.disabled = !unlocked;
+          button.textContent = codeName + (!unlocked ? ' · Locked' : bestRating ? ` · ${bestRating}` : '');
+          button.addEventListener('click', () => progression.select(id));
+          return button;
+        });
+        missionChoices.replaceChildren(...choices);
+        debrief.hidden = true;
+        missionPicker.hidden = false;
+        summary.setAttribute('aria-labelledby', 'summary-picker-title');
+        summary.removeAttribute('aria-describedby');
+        summary.scrollTop = 0;
+        choices.find(button => !button.disabled)?.focus({ preventScroll: true });
       });
-      for (const [button, action] of [
-        [peek, 'peek'], [crouch, 'crouch'], [takedown, 'takedown'], [byId('btn-reload'), 'reload'],
-      ]) {
-        bindTap(button, () => enqueue(action));
+      byId('btn-summary-back').addEventListener('click', () => {
+        showDebrief();
+        levelSelect.focus();
+      });
+      for (const action of ['takedown', 'reload', 'hack', 'open']) {
+        bindTap(actions[action].button, () => enqueue(action));
       }
       for (const [button, action] of [
         [outerRing, 'outerRingMode'],
@@ -156,26 +247,29 @@ export function createHud(root = document) {
         button.addEventListener('click', () => enqueue(action));
       }
       // Start on press, including a secondary touch. A keyboard click has no pointer press.
-      sabotage.addEventListener('pointerdown', event => { if (event.button === 0) enqueue('sabotage'); });
-      sabotage.addEventListener('click', event => { if (event.detail === 0) enqueue('sabotage'); });
-      bindTap(fire, touch => enqueue('fire', { usePointer: !touch }));
-      bindTap(coin, () => enqueue('throwCoin', { usePointer: false }));
+      const { button: sabotage } = actions.sabotage;
+      sabotage.addEventListener('pointerdown', event => { if (!sabotage.disabled && event.button === 0) enqueue('sabotage'); });
+      sabotage.addEventListener('click', event => { if (!sabotage.disabled && event.detail === 0) enqueue('sabotage'); });
+      bindTap(actions.fire.button, touch => enqueue('fire', { usePointer: !touch }));
+      bindTap(actions.coin.button, touch => enqueue('throwCoin', { usePointer: !touch }));
     },
-    update(world, { aiming, peeking, quickTap, outerRingFire }, levels) {
+    update(world, { aiming, peeking, moving, quickTap, outerRingFire }, levels) {
       const { player, guards, cqcCandidate, mission, security } = world;
       if (mission.elapsed >= 3 - 1e-9) intro.hidden = true;
       const locked = isLocked(player);
       const exposed = guards.some(hasAlertSight);
       const alerted = guards.some(guard => guard.state === 'ALERT');
       const suspicious = guards.some(guard => guard.state === 'SUSPICIOUS');
-      const loud = player.speed > MOVEMENT.silentWalkCap;
+      const loud = isFootstepLoud(player);
+      const alarm = facilityAlarmActive(world);
+      const playing = !missionEnded(mission);
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
-      badge(coins, `COIN: ${player.coins}`, player.coins === 0 ? 'warn' : '');
-      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : suspicious ? 'SUSPICIOUS' :
-        loud ? 'LOUD' : player.crouched ? 'CROUCHED' : 'SILENT',
-        exposed || alerted ? 'danger' : suspicious || loud ? 'warn' : 'safe');
-      alarm.hidden = !facilityAlarmActive(world);
+      badge(coins, `COIN ${player.coins}`, player.coins === 0 ? 'warn' : '');
+      badge(stealth, loud ? 'LOUD' : 'SILENT', loud ? 'warn' : 'safe');
+      alert.hidden = !(alarm || exposed || alerted || suspicious);
+      badge(alert, alarm ? 'FACILITY ALARM' : exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : 'SUSPICIOUS',
+        alarm || exposed || alerted ? 'danger' : 'warn');
       if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
       else if (mission.phase === 'COMPROMISED') badge(objective, 'Mission compromised', 'danger');
       else if (exposed) badge(objective, 'Break line of sight!', 'danger');
@@ -183,17 +277,25 @@ export function createHud(root = document) {
       else {
         const target = currentObjective(world);
         const count = mission.objectives.length > 1 ? `${mission.completed.size}/${mission.objectives.length} · ` : '';
-        badge(objective, target ? `${count}${target.label} · Hold still` : 'Find the next objective',
+        badge(objective, target ? `${count}${target.label}` : 'Find the next objective',
           target?.type === 'SABOTAGE' ? 'warn' : '');
       }
-      badge(focus, locked ? 'LOCKED' : aiming ? `AIM ${Math.round(player.focus * 100)}%` : 'AIM',
-        locked ? 'safe' : aiming ? 'warn' : '');
-      fire.classList.toggle('ready', locked);
-      pressed(peek, peeking);
-      pressed(crouch, player.crouched);
-      coin.disabled = player.coins === 0 || !!player.lunge;
-      takedown.hidden = missionEnded(mission) || !cqcCandidate;
-      sabotage.hidden = missionEnded(mission) || !(security?.sabotage || sabotageCandidate(world));
+      focus.hidden = !aiming;
+      badge(focus, locked ? 'LOCKED' : `AIM ${Math.round(player.focus * 100)}%`, locked ? 'safe' : 'warn');
+      actions.fire.button.classList.toggle('ready', locked);
+      actions.fire.prompt.classList.toggle('ready', locked);
+      if (pressed(actions.peek.button, !!peeking)) actions.peek.prompt.dataset.active = String(!!peeking);
+      const free = playing && !player.lunge;
+      actionState('fire', free && player.ammo > 0 && player.fireCooldown <= 0);
+      actionState('peek', free && !!world.peekCandidate);
+      actionState('coin', free && player.coins > 0);
+      actionState('reload', free && player.ammo < WEAPON.magazine && player.reserve > 0);
+      actionState('takedown', free && !!cqcCandidate, true);
+      const sabotage = actions.sabotage.button;
+      actionState('sabotage', free && !!(security?.sabotage || sabotageCandidate(world)), true);
+      const inReach = free && !moving && objectiveInReach(world);
+      actionState('hack', inReach?.type === 'SABOTAGE', true);
+      actionState('open', inReach?.type === 'INTEL', true);
       const progress = security?.sabotage ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
       const percent = `${progress}%`;
       if (sabotage.style.getPropertyValue('--progress') !== percent) sabotage.style.setProperty('--progress', percent);

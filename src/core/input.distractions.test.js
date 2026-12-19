@@ -121,15 +121,41 @@ describe('playfield input', () => {
     };
     dispatch(canvas, 'pointerdown', touch);
     expect(drag(INPUT.deadzone * 0.5).tilt).toBe(0);
-    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.silentWalkCap);
+    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.defaultWalkSpeed);
     expect(world.ripples).toHaveLength(0);
     expect(input.getMovement().silent).toBe(true);
+    expect(walk(drag(INPUT.sprintThreshold))).toBeCloseTo(MOVEMENT.defaultWalkSpeed);
 
     expect(walk(drag(1))).toBe(MOVEMENT.maxRunSpeed);
     expect(world.ripples.length).toBeGreaterThan(0);
-    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.silentWalkCap);
+    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.defaultWalkSpeed);
     dispatch(canvas, 'pointercancel', touch);
     expect(input.getMovement().tilt).toBe(0);
+  });
+
+  it('walks with WASD unless either Shift key is held', () => {
+    dispatch(window, 'keydown', { code: 'KeyW' });
+    expect(input.getMovement()).toEqual({ x: 0, y: -1, tilt: 1, silent: true });
+    for (const code of ['ShiftLeft', 'ShiftRight']) {
+      dispatch(window, 'keydown', { code });
+      expect(input.getMovement().silent).toBe(false);
+      dispatch(window, 'keyup', { code });
+      expect(input.getMovement().silent).toBe(true);
+    }
+  });
+
+  it('holds E to peek without enqueuing a takedown or latching through blur', () => {
+    const key = { code: 'KeyE' };
+    dispatch(window, 'keydown', key);
+    dispatch(window, 'keydown', { ...key, repeat: true });
+    expect(input.isPeeking()).toBe(true);
+    expect(input.drainActions()).toEqual([]);
+    dispatch(window, 'keyup', key);
+    expect(input.isPeeking()).toBe(false);
+    input.setPeekHeld(true);
+    expect(input.isPeeking()).toBe(true);
+    dispatch(window, 'blur', {});
+    expect(input.isPeeking()).toBe(false);
   });
 
   it('records whether aim was held when firing, including releases before the next tick', () => {

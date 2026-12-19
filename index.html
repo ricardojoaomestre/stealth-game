@@ -18,34 +18,44 @@
       <header class="hud" id="game-hud">
         <div class="status" role="group" aria-label="Player status">
           <span class="badge" id="ammo-display">AMMO 6/12</span>
-          <span class="badge" id="coin-display">COIN: 3</span>
+          <span class="badge" id="coin-display">COIN 3</span>
           <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
-          <span class="badge" id="focus-status">AIM</span>
-          <span class="badge" id="alarm-status" data-tone="danger" role="status" hidden>ALARM ACTIVE</span>
         </div>
 
-        <div class="actions" role="group" aria-label="Game actions">
-          <div class="action-side action-side-start">
-            <button type="button" class="pill" id="btn-takedown" aria-label="Takedown (E)" hidden>TAKEDOWN</button>
-            <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel (F)" hidden>SABOTAGE</button>
-          </div>
-          <div class="action-primary">
-            <button type="button" class="pill touch-action" id="btn-peek" aria-label="Corner peek" aria-pressed="false">PEEK</button>
-            <button type="button" class="pill touch-action" id="btn-crouch" aria-pressed="false">CROUCH</button>
-            <button type="button" class="pill" id="btn-fire">FIRE</button>
-          </div>
-          <div class="action-side">
-            <button type="button" class="pill" id="btn-reload" aria-label="Reload (R)">RLD</button>
-            <button type="button" class="pill" id="btn-coin" aria-label="Throw coin (G)">COIN (G)</button>
-          </div>
-        </div>
-
-        <button type="button" class="pill" id="menu-toggle" aria-controls="controls-drawer" aria-expanded="false">
-          <span aria-hidden="true">☰</span> Controls
+        <button type="button" class="pill" id="menu-toggle" aria-label="Controls" aria-controls="controls-drawer" aria-expanded="false">
+          <span aria-hidden="true">☰</span>
         </button>
 
-        <p class="badge" id="mission-status" role="status">Hold still inside the objective ring</p>
+        <p class="badge" id="mission-status" role="status"></p>
       </header>
+      <div class="actions" role="group" aria-label="Touch actions">
+        <div class="action-side aimed-actions">
+          <span class="action-slot peek-slot"><button type="button" class="pill" id="btn-peek" aria-label="Hold to peek around a corner" aria-pressed="false" disabled>PEEK</button></span>
+          <span class="action-slot coin-slot"><button type="button" class="pill" id="btn-coin" aria-label="Throw coin">COIN</button></span>
+          <span class="action-slot fire-slot"><button type="button" class="pill" id="btn-fire">FIRE</button></span>
+        </div>
+        <div class="action-side utility-actions">
+          <button type="button" class="pill" id="btn-takedown" hidden>TAKEDOWN</button>
+          <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel" hidden>SABOTAGE</button>
+          <button type="button" class="pill" id="btn-hack" hidden>HACK</button>
+          <button type="button" class="pill" id="btn-open" hidden>OPEN</button>
+          <span class="action-slot reload-slot"><button type="button" class="pill" id="btn-reload" aria-label="Reload" disabled>RLD</button></span>
+        </div>
+      </div>
+      <div class="tactical-strip" role="group" aria-label="Keyboard controls and tactical status">
+        <span class="keybind"><kbd>WASD</kbd> Walk</span>
+        <span class="keybind"><kbd>Shift</kbd> Run</span>
+        <span class="keybind" id="key-fire"><kbd>LMB / Space</kbd> Steady &amp; Fire</span>
+        <span class="keybind" id="key-coin"><kbd>G</kbd> Coin</span>
+        <span class="keybind" id="key-reload" aria-disabled="true"><kbd>R</kbd> Reload</span>
+        <span class="keybind" id="key-peek" aria-disabled="true"><kbd>E</kbd> Hold to Peek</span>
+        <span class="keybind" id="key-takedown" hidden><kbd>X</kbd> Takedown</span>
+        <span class="keybind" id="key-sabotage" hidden><kbd>F</kbd> Sabotage</span>
+        <span class="keybind" id="key-hack" hidden><kbd>C</kbd> Hack</span>
+        <span class="keybind" id="key-open" hidden><kbd>C</kbd> Open</span>
+        <span class="badge" id="focus-status" hidden></span>
+        <span class="badge" id="alert-status" role="status" hidden></span>
+      </div>
       <div class="hud-overlays">
         <aside id="mission-intro" role="status" hidden>
           <p id="intro-code"></p>
@@ -64,23 +74,11 @@
             <select id="mission-select"></select>
             <label class="sandbox-option"><input id="sandbox-unlock" type="checkbox"> Sandbox Unlock All</label>
           </div>
-          <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Hold left-click or Space to steady,
-            aim with the mouse or trackpad, then release to shoot. With the pointer idle, aim follows your facing.</p>
-          <p><strong>Touch:</strong> Drag on the left to walk silently. Push past the dashed ring to run, or tap CROUCH
-            for slower movement with no sprint. Hold the right stick to aim and tap FIRE at the lower left to shoot.
-            By default, lifting the aim thumb cancels safely.
-            Optional Outer-Ring Fire shoots when you cross the dashed line; Quick-Tap shoots on a short tap.</p>
-          <p><strong>Peek:</strong> Stand by a corner and hold aim toward an opening, or face the opening and tap PEEK
-            to look without holding aim. Tap PEEK again to turn it off.</p>
-          <p><strong>Auto-Lock:</strong> Optional aim assist works only while holding aim. Walking and running face the direction of travel.</p>
-          <p><strong>Takedown:</strong> Sneak into a guard’s blue rear arc. Tap TAKEDOWN or press E (or F away from alarm panels).
-            Press R to reload.</p>
-          <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw
-            along your aim or facing direction. Guards who hear it will walk over to investigate.</p>
-          <p><strong>Security:</strong> Avoid or shoot cameras. Near an alarm panel, press F or SABOTAGE and
-            stay in reach until the hack completes. Stop guards before they finish activating a panel.</p>
-          <p><strong>Mission:</strong> Hold still in each active objective ring, then reach green extraction.
-            If spotted, break line of sight before the guards can capture you.</p>
+          <p><strong>Desktop:</strong> WASD walks; Shift runs. Hold left-click or Space to steady, then release to fire.
+            Hold E to peek from cover. G or right-click throws a coin.</p>
+          <p><strong>Touch:</strong> Drag left to move; push beyond the ring to run. Aim on the right, then tap FIRE or
+            COIN on the left. Hold PEEK by a corner.</p>
+          <p><strong>Mission:</strong> Hold still in the objective rings, then reach green extraction. Break sight if spotted.</p>
           <div class="settings">
             <button type="button" id="btn-reset">Replay mission (T)</button>
           </div>
@@ -88,21 +86,28 @@
       </div>
     </div>
 
-    <dialog id="mission-summary" aria-labelledby="summary-title">
-      <p class="summary-label" id="summary-mission">Mission debrief</p>
-      <h2 id="summary-title">Mission complete</h2>
-      <dl>
-        <div><dt>Rating</dt><dd id="summary-rating"></dd></div>
-        <div><dt>Time</dt><dd id="summary-time"></dd></div>
-        <div><dt>Takedowns</dt><dd id="summary-takedowns"></dd></div>
-        <div><dt>Shots</dt><dd id="summary-shots"></dd></div>
-        <div><dt>Alarms</dt><dd id="summary-alarms"></dd></div>
-      </dl>
-      <div class="summary-actions">
-        <button type="button" class="pill" id="btn-next-mission">Next Mission</button>
-        <button type="button" class="pill" id="btn-play-again" autofocus>Replay</button>
-        <button type="button" class="pill" id="btn-level-select">Level Select</button>
-      </div>
+    <dialog id="mission-summary" aria-labelledby="summary-title" aria-describedby="summary-reason">
+      <section class="summary-content" id="summary-debrief">
+        <p class="summary-label" id="summary-mission">Mission debrief</p>
+        <h2 id="summary-title">MISSION COMPLETE</h2>
+        <p id="summary-reason"></p>
+        <dl>
+          <div><dt>Rating</dt><dd id="summary-rating"></dd></div>
+          <div><dt>Time</dt><dd id="summary-time"></dd></div>
+          <div><dt>Takedowns</dt><dd id="summary-takedowns"></dd></div>
+          <div><dt>Shots Fired</dt><dd id="summary-shots"></dd></div>
+        </dl>
+        <div class="summary-actions">
+          <button type="button" class="pill" id="btn-next-mission">Next Mission</button>
+          <button type="button" class="pill" id="btn-play-again" autofocus>Retry Mission</button>
+          <button type="button" class="pill" id="btn-level-select">Mission Select</button>
+        </div>
+      </section>
+      <section class="summary-content" id="summary-picker" hidden>
+        <h2 id="summary-picker-title">Mission Select</h2>
+        <div class="summary-choices" id="summary-missions"></div>
+        <button type="button" class="pill" id="btn-summary-back">Back to Debrief</button>
+      </section>
     </dialog>
   </main>
   <div id="rotate-overlay" role="status">

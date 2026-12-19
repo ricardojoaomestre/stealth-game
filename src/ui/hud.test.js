@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createMission } from '../systems/missionSystem.js';
+import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
 
 function bindHud() {
@@ -6,25 +8,41 @@ function bindHud() {
   const root = Object.assign(new EventTarget(), {
     querySelector(selector) {
       if (!elements.has(selector)) {
+        const captured = new Set();
+        const attrs = new Map(), styles = new Map();
         elements.set(selector, Object.assign(new EventTarget(), {
+          disabled: false, hidden: false, dataset: {},
+          classList: { toggle: vi.fn() },
+          style: { getPropertyValue: name => styles.get(name), setProperty: (name, value) => styles.set(name, value) },
+          getAttribute: name => attrs.get(name),
+          setAttribute: (name, value) => attrs.set(name, value),
+          showModal() { this.open = true; },
           getBoundingClientRect: () => ({ left: 20, right: 80, top: 10, bottom: 60 }),
+          setPointerCapture: id => captured.add(id),
+          hasPointerCapture: id => captured.has(id),
+          releasePointerCapture: id => captured.delete(id),
         }));
       }
       return elements.get(selector);
     },
   });
   const enqueue = vi.fn();
-  createHud(root).bind(enqueue, { next() {}, replay() {} });
+  const setPeekHeld = vi.fn();
+  const hud = createHud(root);
+  hud.bind(enqueue, { next() {}, replay() {} }, setPeekHeld);
   function buttonEvent(button, type, fields) {
     root.querySelector(`#btn-${button}`).dispatchEvent(Object.assign(new Event(type), fields));
   }
-  return { enqueue, buttonEvent, fireEvent: (...args) => buttonEvent('fire', ...args) };
+  return { root, hud, enqueue, setPeekHeld, buttonEvent, fireEvent: (...args) => buttonEvent('fire', ...args) };
 }
 
 describe('FIRE pill', () => {
+  const touch = { pointerType: 'touch', pointerId: 7, clientX: 50, clientY: 35 };
+
   it('fires on a touch release without requiring a click and ignores the matching compatibility click', () => {
     const { fireEvent, enqueue } = bindHud();
-    fireEvent('pointerup', { pointerType: 'touch', clientX: 50, clientY: 35 });
+    fireEvent('pointerdown', touch);
+    fireEvent('pointerup', touch);
     expect(enqueue).toHaveBeenCalledExactlyOnceWith('fire', { usePointer: false });
     fireEvent('click', { pointerType: 'touch', detail: 1 });
     expect(enqueue).toHaveBeenCalledTimes(1);
@@ -35,20 +53,110 @@ describe('FIRE pill', () => {
 
   it('does not fire if the touch slides off the pill or is canceled', () => {
     const { fireEvent, enqueue } = bindHud();
-    fireEvent('pointercancel', { pointerType: 'touch', clientX: 50, clientY: 35 });
-    fireEvent('pointerup', { pointerType: 'touch', clientX: 82, clientY: 35 });
+    fireEvent('pointerdown', touch);
+    fireEvent('pointercancel', touch);
+    fireEvent('pointerup', touch);
+    fireEvent('pointerdown', touch);
+    fireEvent('pointerup', { ...touch, clientX: 82 });
     fireEvent('click', { detail: 1 });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('does not activate a touch that began while the button was disabled', () => {
+    const { root, fireEvent, enqueue } = bindHud();
+    const fire = root.querySelector('#btn-fire');
+    fire.disabled = true;
+    fireEvent('pointerdown', touch);
+    fire.disabled = false;
+    fireEvent('pointerup', touch);
+    fireEvent('click', { detail: 1, pointerType: 'touch' });
     expect(enqueue).not.toHaveBeenCalled();
   });
 });
 
+describe('HUD state', () => {
+  const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
+  const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
+
+  it('updates touch actions and desktop prompts together', () => {
+    const { root, hud } = bindHud();
+    const world = makeWorld({ mission: createMission([terminal], { x: 200, y: 0, radius: 40 }) });
+    const el = id => root.querySelector(`#${id}`);
+    Object.assign(world.player, { ammo: 6, coins: 0, fireCooldown: 1 });
+    hud.update(world, { moving: true }, levels);
+    for (const id of ['fire', 'coin', 'reload', 'peek']) {
+      expect(el(`btn-${id}`).disabled).toBe(true);
+      expect(el(`key-${id}`).getAttribute('aria-disabled')).toBe('true');
+    }
+    for (const id of ['takedown', 'sabotage', 'hack', 'open']) {
+      expect(el(`btn-${id}`).hidden).toBe(true);
+      expect(el(`key-${id}`).hidden).toBe(true);
+    }
+
+    Object.assign(world.player, { ammo: 2, reserve: 3, coins: 1, fireCooldown: 0 });
+    world.peekCandidate = { x: 26, y: 0 };
+    hud.update(world, { peeking: true, moving: false }, levels);
+    for (const id of ['fire', 'coin', 'reload', 'peek', 'hack']) {
+      expect(el(`btn-${id}`).disabled).toBe(false);
+      expect(el(`key-${id}`).getAttribute('aria-disabled')).toBe('false');
+    }
+    expect(el('btn-peek').getAttribute('aria-pressed')).toBe('true');
+    expect(el('btn-hack').hidden).toBe(false);
+    expect(el('btn-open').hidden).toBe(true);
+  });
+
+  it.each([
+    ['COMPROMISED', 'failure', 'Spotted by Guard', true],
+    ['COMPLETE', 'success', 'Extraction confirmed', false],
+  ])('opens a debrief with stats for %s', (phase, outcome, reason, nextDisabled) => {
+    const { hud, root } = bindHud();
+    const mission = createMission([], { x: 200, y: 0, radius: 40 });
+    Object.assign(mission, { phase, failureReason: 'Spotted by Guard', elapsed: 62 });
+    Object.assign(mission.metrics, { shotsFired: 4, takedowns: 1 });
+    hud.update(makeWorld({ mission }), {}, levels);
+    const el = id => root.querySelector(`#${id}`);
+    expect(el('mission-summary')).toMatchObject({ open: true, dataset: { outcome } });
+    expect(el('summary-reason').textContent).toBe(reason);
+    expect(el('summary-time').textContent).toBe('1:02 / 1:30 par');
+    expect(el('summary-shots').textContent).toBe('4');
+    expect(el('summary-takedowns').textContent).toBe('1');
+    expect(el('btn-next-mission').disabled).toBe(nextDisabled);
+  });
+});
+
 describe('touch action dock', () => {
-  it.each(['takedown', 'peek', 'crouch', 'reload'])('accepts a secondary touch for %s without firing twice', action => {
+  it.each(['takedown', 'reload', 'hack', 'open'])('accepts a secondary touch for %s without firing twice', action => {
     const { buttonEvent, enqueue } = bindHud();
-    buttonEvent(action, 'pointerup', { pointerType: 'touch', isPrimary: false, clientX: 50, clientY: 35 });
+    const touch = { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX: 50, clientY: 35 };
+    buttonEvent(action, 'pointerdown', touch);
+    buttonEvent(action, 'pointerup', touch);
     expect(enqueue).toHaveBeenCalledExactlyOnceWith(action);
     buttonEvent(action, 'click', { pointerType: 'touch', detail: 1 });
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('holds peek until %s without toggling or firing', type => {
+    const { buttonEvent, setPeekHeld, enqueue } = bindHud();
+    const touch = { pointerType: 'touch', isPrimary: false, pointerId: 7, button: 0 };
+    buttonEvent('peek', 'pointerdown', touch);
+    expect(setPeekHeld).toHaveBeenCalledExactlyOnceWith(true);
+    buttonEvent('peek', type, { ...touch, pointerId: 8 });
+    expect(setPeekHeld).toHaveBeenCalledTimes(1);
+    buttonEvent('peek', type, touch);
+    buttonEvent('peek', 'click', { pointerType: 'touch', detail: 1 });
+    expect(setPeekHeld.mock.calls).toEqual([[true], [false]]);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('does not trigger disabled touch or keyboard actions', () => {
+    const { root, fireEvent, enqueue, buttonEvent, setPeekHeld } = bindHud();
+    root.querySelector('#btn-fire').disabled = true;
+    root.querySelector('#btn-peek').disabled = true;
+    fireEvent('pointerup', { pointerType: 'touch', clientX: 50, clientY: 35 });
+    fireEvent('click', { detail: 0 });
+    buttonEvent('peek', 'pointerdown', { pointerType: 'touch', pointerId: 8, button: 0 });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(setPeekHeld).not.toHaveBeenCalled();
   });
 
   it('starts sabotage on touch press and keeps keyboard activation', () => {

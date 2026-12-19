@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOVEMENT } from '../config.js';
+import { MOVEMENT, SOUND } from '../config.js';
 import { makeWorld, STEP } from '../test/fixtures.js';
 import { updatePlayer } from './playerSystem.js';
 
@@ -13,10 +13,10 @@ function step(world, movement, aiming = false) {
 
 describe('tactical movement', () => {
   it.each([
-    ['keyboard run', diagonal, false, 155],
-    ['silent walk', { ...diagonal, silent: true }, false, 78],
-    ['aim walk', diagonal, true, 78 * 0.9],
-    ['partial touch tilt', { ...east, tilt: 0.5 }, false, 77.5],
+    ['keyboard run', diagonal, false, 175],
+    ['silent walk', { ...diagonal, silent: true }, false, 88],
+    ['aim walk', diagonal, true, 88 * 0.9],
+    ['partial touch tilt', { ...east, tilt: 0.5 }, false, 87.5],
   ])('matches the open-floor acceleration and release for %s', (_, movement, aiming, cap) => {
     const world = makeWorld();
     const { player } = world;
@@ -44,16 +44,29 @@ describe('tactical movement', () => {
     expect(world.player.vx).toBeGreaterThan(0);
   });
 
-  it('crouches silently even at full stick extension and can run again after standing', () => {
+  it('keeps walking below the noise threshold and switches between audible running and silent walking', () => {
     const world = makeWorld();
-    world.player.crouched = true;
-    for (let i = 0; i < 120; i++) step(world, east);
-    expect(world.player.speed).toBe(MOVEMENT.crouchSpeed);
+    const walk = { ...east, silent: true };
+    for (let i = 0; i < 120; i++) step(world, walk);
+    expect(world.player.speed).toBe(MOVEMENT.defaultWalkSpeed);
+    expect(world.player.speed).toBeLessThan(SOUND.stepThreshold);
     expect(world.ripples).toHaveLength(0);
 
-    world.player.crouched = false;
     for (let i = 0; i < 120; i++) step(world, east);
     expect(world.player.speed).toBe(MOVEMENT.maxRunSpeed);
+    expect(world.ripples.length).toBeGreaterThan(0);
+    world.ripples.length = 0;
+    step(world, walk);
+    expect(world.player.speed).toBe(MOVEMENT.defaultWalkSpeed);
+    expect(world.ripples).toHaveLength(0);
+  });
+
+  it('detects corner cover without applying movement or changing the player hitbox', () => {
+    const world = makeWorld({ walls: [{ x: -16, y: 20, w: 104, h: 20 }] });
+    const { x, y, radius } = world.player;
+    step(world, idle);
+    expect(world.peekCandidate).toEqual({ x: -26, y: 0 });
+    expect(world.player).toMatchObject({ x, y, radius });
   });
 
   it('moves without snapping to the walking direction for very small stick tilts', () => {

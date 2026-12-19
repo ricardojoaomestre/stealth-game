@@ -1,4 +1,4 @@
-import { AIM, VISIBILITY } from '../config.js';
+import { VISIBILITY } from '../config.js';
 import { clamp, hasLineOfSight, segmentAabbTime, TAU } from '../core/math.js';
 
 const PERIMETER_RAYS = 180;
@@ -9,17 +9,54 @@ const rayLength = shadowRadius / Math.cos(Math.PI / PERIMETER_RAYS) + 1e-3;
 const shadow = alpha => `rgba(${shadowRgb}, ${alpha})`;
 
 export function cornerPeek(player, walls) {
-  const { x, y, angle, speed } = player;
-  if (speed >= AIM.stationarySpeed) return null;
+  const { x, y } = player;
   const { peekCornerDistance: reach, peekOffset } = VISIBILITY;
-  const dx = Math.cos(angle), dy = Math.sin(angle);
-  const nearCorner = walls.some(wall =>
-    [wall.x, wall.x + wall.w].some(cx => [wall.y, wall.y + wall.h].some(cy =>
-      Math.hypot(cx - x, cy - y) < reach && (cx - x) * dx + (cy - y) * dy >= -CORNER_EPSILON &&
-      !walls.some(other => other !== wall && cx >= other.x && cx <= other.x + other.w &&
-        cy >= other.y && cy <= other.y + other.h))));
-  if (!nearCorner || !hasLineOfSight(x, y, x + dx * reach, y + dy * reach, walls)) return null;
-  return { x: dx * peekOffset, y: dy * peekOffset };
+  let best = null, nearest = reach, nearestFace = Infinity;
+  const solid = (px, py) => walls.some(wall => px > wall.x && px < wall.x + wall.w &&
+    py > wall.y && py < wall.y + wall.h);
+  for (const wall of walls) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const cx = sx < 0 ? wall.x : wall.x + wall.w;
+      const cy = sy < 0 ? wall.y : wall.y + wall.h;
+      const dx = cx - x, dy = cy - y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > nearest) continue;
+
+      // Only a convex corner of the combined walls is a lip; joined rectangles
+      // otherwise create fake corners along straight walls or inside joints.
+      const ex = sx * CORNER_EPSILON, ey = sy * CORNER_EPSILON;
+      if (solid(cx + ex, cy - ey) || solid(cx - ex, cy + ey) || solid(cx + ex, cy + ey)) continue;
+
+      // Lean outward along the visible face. Use the lip's outward direction
+      // even after the player crosses it, so the view cannot reverse at the edge.
+      // From a diagonal approach either face can work; prefer the closer lip.
+      const consider = (px, py, face) => {
+        if (distance === nearest && face >= nearestFace) return;
+        if (!hasLineOfSight(x, y, x + px, y + py, walls)) return;
+        best = { x: px, y: py };
+        nearest = distance;
+        nearestFace = face;
+      };
+      if (dy * sy < 0) consider(sx * peekOffset, 0, Math.abs(dx));
+      if (dx * sx < 0) consider(0, sy * peekOffset, Math.abs(dy));
+    }
+  }
+  return best;
+}
+
+export function drawPeekSightline(ctx, player, origin) {
+  const distance = Math.hypot(origin.x - player.x, origin.y - player.y);
+  if (distance < 1) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, distance / VISIBILITY.peekOffset);
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = '#bae6fd88';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(player.x, player.y);
+  ctx.lineTo(origin.x, origin.y);
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function createVisibility({ x, y }, walls) {

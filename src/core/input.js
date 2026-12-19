@@ -2,13 +2,13 @@ import { INPUT, MOVEMENT } from '../config.js';
 import { clamp } from './math.js';
 
 const KEY_ACTIONS = {
-  KeyF: 'interact', KeyE: 'takedown', KeyQ: 'suppressor',
-  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin',
+  KeyF: 'interact', KeyX: 'takedown', KeyQ: 'suppressor',
+  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyC: 'objective',
 };
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
 const walkZone = (INPUT.sprintThreshold - INPUT.deadzone) / (1 - INPUT.deadzone);
-const walkTilt = MOVEMENT.silentWalkCap / MOVEMENT.maxRunSpeed;
+const walkTilt = MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed;
 
 function makeStick() {
   return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
@@ -22,6 +22,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
   let outerRingFire = INPUT.outerRingFire;
   let quickTap = false;
   let triggerBlocked = false;
+  let peekHeld = false;
 
   function localPoint(event) {
     const rect = canvas.getBoundingClientRect();
@@ -140,6 +141,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     const captured = [mouse.id, sticks.move.id, sticks.aim.id];
     keys.clear();
     actions.length = 0;
+    peekHeld = false;
     mouse.id = null;
     mouse.lastActive = -Infinity;
     Object.assign(sticks.move, makeStick());
@@ -157,7 +159,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     if (code === 'Space') {
       if (event.target.closest?.('button, a')) return;
       event.preventDefault();
-    } else if (!action && !MOVE_KEYS.includes(code)) {
+    } else if (!action && code !== 'KeyE' && !MOVE_KEYS.includes(code)) {
       return;
     }
     if (event.repeat || keys.has(code)) return;
@@ -200,6 +202,8 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     getAim,
     reset,
     isAiming,
+    isPeeking: () => keys.has('KeyE') || peekHeld,
+    setPeekHeld(held) { peekHeld = held; },
     get outerRingFire() { return outerRingFire; },
     get quickTap() { return quickTap; },
     toggleOuterRing() {
@@ -230,7 +234,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
         x: magnitude ? x / magnitude : 0,
         y: magnitude ? y / magnitude : 0,
         tilt: magnitude ? 1 : 0,
-        silent: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+        silent: !(keys.has('ShiftLeft') || keys.has('ShiftRight')),
       };
     },
   };

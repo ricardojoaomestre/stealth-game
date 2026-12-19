@@ -5,9 +5,9 @@ import { createScenario } from '../entities/level.js';
 import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { updateGuards } from './guardAI.js';
-import { createMission, missionEnded, stealthRating, updateMission } from './missionSystem.js';
+import { createMission, missionEnded, startObjectiveInteraction, stealthRating, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
-import { updateSecurity } from './securitySystem.js';
+import { facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
 
 const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
@@ -18,14 +18,14 @@ describe('mission progression', () => {
   it.each([
     {
       level: LEVELS[0], hold: 240,
-      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 660]],
+      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 840]],
       inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
     },
     {
       level: LEVELS[1], hold: 360,
       outbound: [
-        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 150],
-        [818, 639], [1047, 621, 1500], [1035, 537, 1680], [1027, 441], [1020, 380],
+        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 360],
+        [818, 639], [1047, 621, 1500], [1035, 537, 1680], [1027, 441], [1020, 380, 120],
         [1080, 342, 90], [1080, 234], [1080, 132], [1004, 132],
       ],
       inbound: [
@@ -37,13 +37,13 @@ describe('mission progression', () => {
     {
       level: LEVELS[2], hold: 245,
       outbound: [
-        [540, 326], [540, 145], [828, 149, 960], [540, 145, 300], // Hack the terminal.
-        [540, 326, 1620], [333, 358, 120], [333, 504, 420], [422, 504],
-        [420, 665, 1440], [661, 666, 120], [666, 586], [951, 586], // Enter via the service route.
-        [950, 744], [1208, 705],
+        [540, 326], [540, 145], [828, 149, 1080], [540, 145, 300], // Hack the terminal.
+        [540, 326, 1680], [333, 358, 240], [333, 504, 420], [451, 504],
+        [451, 665], [661, 666], [666, 586], [951, 586, 600], // Enter via the service route.
+        [950, 744], [1208, 705, 720],
       ],
       inbound: [
-        [1208, 806], [950, 806], [949, 586, 600], [663, 586], [661, 684], [565, 684, 60], [424, 666, 480],
+        [1208, 806], [950, 806], [949, 586, 1200], [663, 586], [661, 684], [565, 684], [424, 666, 600],
         [415, 502], [332, 504], [333, 358], [168, 327], [160, 165],
       ],
     },
@@ -129,6 +129,18 @@ describe('mission progression', () => {
     expect(world.mission.objectives[0].progress).toBe(0);
   });
 
+  it('lets OPEN settle drift without bypassing the hold or accepting the wrong interaction', () => {
+    const world = missionWorld({ player: makePlayer({ x: intel.x, speed: 25, vx: 25 }) });
+    expect(startObjectiveInteraction(world, true, 'INTEL')).toBe(false);
+    expect(startObjectiveInteraction(world, false, 'SABOTAGE')).toBe(false);
+    expect(startObjectiveInteraction(world, false, 'INTEL')).toBe(true);
+    expect(world.player).toMatchObject({ speed: 0, vx: 0, vy: 0 });
+    updateMission(world, intel.holdTime - STEP);
+    expect(world.mission.phase).toBe('OBJECTIVES');
+    updateMission(world, STEP);
+    expect(world.mission.phase).toBe('EXTRACT');
+  });
+
   it('lets parallel objectives finish out of order and requires all of them before extraction', () => {
     const other = { ...intel, id: 'other', x: -100, holdTime: 0.5 };
     const mission = createMission([intel, other], extraction);
@@ -189,7 +201,21 @@ describe('mission progression', () => {
     expect(missionEnded(world.mission)).toBe(false);
     updateMission(world, STEP);
     expect(world.mission.phase).toBe('COMPROMISED');
+    expect(world.mission.failureReason).toBe('Spotted by Guard');
     expect(missionEnded(world.mission)).toBe(true);
+  });
+
+  it('keeps the mission active when a facility alarm dispatches guards without a sighting', () => {
+    const world = createScenario({ width: 800, height: 600 }, { level: LEVELS[0] });
+    const [guard] = world.guards;
+    guard.alarmRun = { panel: world.security.panels[0] };
+    guard.target = { x: world.player.x, y: world.player.y };
+    triggerFacilityAlarm(world, guard);
+    expect(facilityAlarmActive(world)).toBe(true);
+    expect(world.guards.every(guard => guard.state === 'ALERT')).toBe(true);
+    updateMission(world, 3);
+    expect(world.mission.phase).toBe('OBJECTIVES');
+    expect(world.mission.failureReason).toBeNull();
   });
 });
 

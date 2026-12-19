@@ -25,35 +25,52 @@ describe('responsive camera', () => {
     expect(point.y).toBeCloseTo(target.y);
   });
 
-  it('eases toward the 125px peek lead and reveals around a corner from a clear 18px offset', () => {
-    const walls = [{ x: 16, y: 20, w: 104, h: 20 }];
+  it('keeps the player framed relative to the live viewport center after rotation', () => {
+    const portrait = { width: mobile.height, height: mobile.width };
+    const camera = createCamera(player, portrait);
+    const before = worldToScreen(player, camera);
+
+    resizeCamera(camera, portrait, mobile);
+    updateCamera(camera, player, mobile, false, 1);
+
+    const after = worldToScreen(player, camera);
+    expect(after.x - mobile.width / 2).toBeCloseTo(before.x - portrait.width / 2);
+    expect(after.y - mobile.height / 2).toBeCloseTo(before.y - portrait.height / 2);
+  });
+
+  it('eases toward the 135px corner lead and reveals around the corner from a 26px origin', () => {
+    const walls = [{ x: -16, y: 20, w: 104, h: 20 }];
     const peek = cornerPeek(player, walls);
-    expect(peek).toEqual({ x: 18, y: 0 });
-    const camera = createCamera(player, mobile);
-    updateCamera(camera, player, mobile, true, 0.1, peek, walls);
-    expect(camera.peekX).toBeGreaterThan(0);
-    expect(camera.peekX).toBeLessThan(18);
-    updateCamera(camera, player, mobile, true, 2, peek, walls);
-    expect(camera.x + mobile.width / (2 * camera.zoom)).toBeCloseTo(125);
-    expect(camera.peekX).toBeCloseTo(18);
-    const cornerTarget = { x: 142, y: 24 };
+    expect(peek).toEqual({ x: -26, y: 0 });
+    const facingAway = { ...player, angle: Math.PI / 2 };
+    const camera = createCamera(facingAway, mobile);
+    updateCamera(camera, facingAway, mobile, true, 0.1, peek, walls);
+    expect(camera.peekX).toBeLessThan(0);
+    expect(camera.peekX).toBeGreaterThan(-26);
+    updateCamera(camera, facingAway, mobile, true, 3, peek, walls);
+    expect(camera.x + mobile.width / (2 * camera.zoom)).toBeCloseTo(-135);
+    expect(camera.y + mobile.height / (2 * camera.zoom)).toBeCloseTo(0);
+    expect(camera.peekX).toBeCloseTo(-26);
+    const cornerTarget = { x: -27, y: 100 };
     const shifted = createVisibility({ x: camera.peekX, y: camera.peekY }, walls);
     expect(createVisibility(player, walls).contains(cornerTarget)).toBe(false);
     expect(shifted.contains(cornerTarget)).toBe(true);
-    expect(shifted.contains({ x: 90, y: 30 })).toBe(false);
+    expect(shifted.contains({ x: 60, y: 50 })).toBe(false);
 
-    updateCamera(camera, player, mobile, false, 0.1, null, walls);
-    expect(camera.peekX).toBeGreaterThan(0);
-    expect(camera.peekX).toBeLessThan(18);
-    const blocked = [...walls, { x: 5, y: -12, w: 2, h: 24 }];
+    updateCamera(camera, facingAway, mobile, false, 0.1, null, walls);
+    expect(camera.peekX).toBeLessThan(0);
+    expect(camera.peekX).toBeGreaterThan(-26);
+    expect(camera.x + mobile.width / (2 * camera.zoom)).toBeGreaterThan(-135);
+    const blocked = [...walls, { x: -7, y: -12, w: 2, h: 24 }];
     updateCamera(camera, player, mobile, true, 0.1, cornerPeek(player, blocked), blocked);
     expect(camera.peekX).toBe(0);
   });
 
-  it('does not peek while moving, aiming away, or next to a straight wall with no nearby corner', () => {
-    const walls = [{ x: 16, y: 20, w: 104, h: 20 }];
-    expect(cornerPeek({ ...player, speed: 30 }, walls)).toBeNull();
-    expect(cornerPeek({ ...player, angle: Math.PI }, walls)).toBeNull();
-    expect(cornerPeek(player, [{ x: -100, y: 20, w: 200, h: 20 }])).toBeNull();
+  it('does not lean the fog origin while only aiming', () => {
+    const camera = createCamera(player, desktop);
+    updateCamera(camera, player, desktop, true, 3);
+    expect(camera.x + desktop.width / 2).toBeCloseTo(55);
+    expect(camera.peekX).toBe(0);
+    expect(camera.peekY).toBe(0);
   });
 });

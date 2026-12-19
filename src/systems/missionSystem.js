@@ -16,6 +16,7 @@ export function createMission(objectives, extraction) {
     completed: new Set(),
     extraction: { ...extraction },
     exposure: 0,
+    failureReason: null,
     elapsed: 0,
     metrics: { detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 },
   };
@@ -48,19 +49,36 @@ function isInside(player, point, walls) {
     hasLineOfSight(player.x, player.y, point.x, point.y, walls);
 }
 
-export function updateMission({ mission, player, guards, walls }, dt, moving = false) {
+export function objectiveInReach({ mission, player, walls }) {
+  if (mission.phase !== 'OBJECTIVES' || player.lunge) return null;
+  return nearestObjective(mission, player, point => isInside(player, point, walls));
+}
+
+export function startObjectiveInteraction(world, moving, type) {
+  const target = !moving && objectiveInReach(world);
+  if (!target || (type && target.type !== type)) return false;
+  // An explicit interaction settles residual drift; the same timed hold then
+  // runs as when the player simply stops in the ring.
+  const { player } = world;
+  player.vx = player.vy = player.speed = 0;
+  return true;
+}
+
+export function updateMission(world, dt, moving = false) {
+  const { mission, player, guards, walls } = world;
   if (missionEnded(mission)) return;
   mission.elapsed += dt;
   const exposed = guards.some(hasAlertSight);
   mission.exposure = exposed ? mission.exposure + dt : 0;
   if (mission.exposure >= CAPTURE_SECONDS - EPSILON) {
     mission.phase = 'COMPROMISED';
+    mission.failureReason = 'Spotted by Guard';
     return;
   }
 
   if (mission.phase === 'OBJECTIVES') {
     const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
-    const target = settled && nearestObjective(mission, player, point => isInside(player, point, walls));
+    const target = settled && objectiveInReach(world);
     for (const objective of mission.objectives) {
       if (!objective.completed && objective !== target) objective.progress = 0;
     }

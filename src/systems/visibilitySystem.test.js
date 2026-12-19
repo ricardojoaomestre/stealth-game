@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VISIBILITY } from '../config.js';
 import { TAU } from '../core/math.js';
-import { createVisibility } from './visibilitySystem.js';
+import { cornerPeek, createVisibility } from './visibilitySystem.js';
 
 const origin = { x: 0, y: 0, angle: 0 };
 
@@ -15,6 +15,35 @@ function insidePolygon({ x, y }, polygon) {
 }
 
 describe('player visibility', () => {
+  it('finds the nearest usable lip within 42px independently of facing', () => {
+    const walls = [{ x: 0, y: 0, w: 200, h: 30 }];
+    const player = { x: 34, y: -Math.sqrt(42 ** 2 - 34 ** 2), angle: 0 };
+    expect(cornerPeek(player, walls)).toEqual({ x: -26, y: 0 });
+    expect(cornerPeek({ ...player, angle: Math.PI }, walls)).toEqual({ x: -26, y: 0 });
+    expect(cornerPeek({ ...player, x: 35 }, walls)).toBeNull();
+    expect(cornerPeek({ ...player, x: 176 }, walls)).toEqual({ x: 26, y: 0 });
+    const target = { x: -20, y: 50 };
+    expect(createVisibility(player, walls).contains(target)).toBe(false);
+    expect(createVisibility({ x: player.x - 26, y: player.y }, walls).contains(target)).toBe(true);
+  });
+
+  it('keeps leaning outward as the player slides across the lip', () => {
+    const walls = [{ x: 0, y: 0, w: 200, h: 30 }];
+    for (const x of [0.01, 0, -0.01]) {
+      expect(cornerPeek({ x, y: -14 }, walls)).toEqual({ x: -26, y: 0 });
+    }
+  });
+
+  it('ignores wall joins and unusable lips where another wall blocks the lean', () => {
+    const straightWall = [{ x: -100, y: 20, w: 100, h: 20 }, { x: 0, y: 20, w: 100, h: 20 }];
+    expect(cornerPeek(origin, straightWall)).toBeNull();
+    expect(cornerPeek(origin, [])).toBeNull();
+    const walls = [{ x: 16, y: 20, w: 104, h: 20 }, { x: -32, y: -100, w: 9, h: 200 }];
+    // The horizontal lean is blocked, but the other corridor is still clear.
+    expect(cornerPeek(origin, walls)).toEqual({ x: 0, y: -26 });
+    expect(cornerPeek(origin, [...walls, { x: -100, y: -34, w: 200, h: 10 }])).toBeNull();
+  });
+
   it('covers the radial lighting cutoff in all directions, including between perimeter rays', () => {
     const { polygon, contains } = createVisibility(origin, []);
     for (let angle = 0.01; angle < TAU; angle += 0.027) {
