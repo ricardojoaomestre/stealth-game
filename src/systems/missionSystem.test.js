@@ -14,28 +14,29 @@ const extraction = { x: 0, y: 0, radius: 40 };
 const missionWorld = (overrides = {}) => makeWorld({ mission: createMission([intel], extraction), ...overrides });
 
 describe('mission progression', () => {
+  // Delays are fixed-step waits that let the live patrols and cameras pass.
   it.each([
     {
-      level: LEVELS[0], start: 60, hold: 240,
+      level: LEVELS[0], start: 150, hold: 240,
       outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145]],
       inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
     },
     {
-      level: LEVELS[1], start: 840, hold: 360,
-      outbound: [[680, 285], [704, 224], [815, 224], [815, 124], [1004, 124]],
+      level: LEVELS[1], start: 1050, hold: 360,
+      outbound: [[680, 285], [704, 224], [815, 224], [815, 124, 210], [1004, 124, 60]],
       inbound: [[815, 124], [815, 224], [704, 224], [680, 285], [185, 285], [185, 180]],
     },
     {
-      level: LEVELS[2], start: 510, hold: 245,
+      level: LEVELS[2], start: 0, hold: 245,
       outbound: [
-        [540, 326], [540, 145], [828, 149, 120], [540, 145, 285], // Hack the terminal.
-        [540, 326, 270], [333, 358], [333, 504, 30], [422, 504],
-        [420, 665, 120], [661, 666, 450], [666, 586], [951, 586], // Enter via the service route.
+        [540, 326], [540, 145], [828, 149, 420], [540, 145, 285], // Hack the terminal.
+        [540, 326], [333, 358], [333, 504], [422, 504],
+        [420, 665], [661, 666], [666, 586], [951, 586], // Enter via the service route.
         [950, 744], [1208, 705],
       ],
       inbound: [
         [1208, 806], [950, 806], [949, 586], [663, 586], [661, 684], [565, 684], [424, 666],
-        [415, 502], [332, 504], [333, 358], [168, 327], [160, 165],
+        [415, 502], [332, 504, 60], [333, 358, 30], [168, 327], [160, 165],
       ],
     },
   ])('supports a full GHOST run in $level.id with live patrols', ({ level, start, hold, outbound, inbound }) => {

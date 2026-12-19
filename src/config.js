@@ -4,20 +4,22 @@ export const LOOP = { step: 1 / 120, maxFrame: 0.05 };
 
 export const MOVEMENT = {
   radius: 16,
-  acceleration: 2600,
+  acceleration: 1750,
   friction: 15,
-  maxRunSpeed: 340,
-  silentWalkCap: 145,
+  driveFriction: 7,
+  maxRunSpeed: 215,
+  silentWalkCap: 105,
   aimWalkScale: 0.9,
 };
 
 export const AIM = {
+  autoLockEnabled: false,
   stationarySpeed: 20,
   stationaryRate: 1.85,
   movingRate: 0.9,
   decay: 2.8,
   lockThreshold: 0.80,
-  turnSpeed: 16,
+  turnSpeed: 11,
   range: 380,
   assistArc: 0.28,
   lockAssistArc: 0.12,
@@ -67,9 +69,10 @@ export const GUARD = {
   suspicionDecay: 0.12,
   sweepRate: 0.9,
   sweepArc: 0.65,
-  patrolSpeed: 82,
-  suspiciousSpeedScale: 0.75,
-  pursuitSpeedScale: 1.45,
+  patrolSpeed: 75,
+  suspiciousSpeed: 55,
+  pursuitSpeed: 135,
+  cornerWaitBonus: 1,
   paceDamping: 8,
   brakingDistance: 24,
   bodyVisionRange: 200,
@@ -90,7 +93,8 @@ export const SECURITY = {
     halfArc: radians(24),
     detectionTime: 0.8,
     suspicionDecay: 0.8,
-    sweepPeriod: 4.8,
+    sweepSpeed: 0.45,
+    sweepDwell: 1.2,
     sweeps: {
       north: [radians(-147), radians(-33)],
       west: [radians(123), radians(237)],
@@ -150,3 +154,11 @@ export const INPUT = {
 };
 
 export const CAMERA = { lead: 30, aimLead: 55, damping: 6, traumaDecay: 3.2, shakePixels: 20 };
+
+export const VISIBILITY = {
+  clearRadius: 260,
+  shadowRadius: 440,
+  peripheralRadius: 55,
+  shadowRgb: '8, 8, 12',
+  shadowOpacity: 0.88,
+};

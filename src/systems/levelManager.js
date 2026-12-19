@@ -30,10 +30,15 @@ export function createLevelManager(viewport, { storage } = {}) {
   let current = LEVELS.find((level, index) => unlocked(level, index) && !progress.has(level.id)) ?? LEVELS.at(-1);
   let world = createScenario(viewport, { level: current });
 
+  function start(level) {
+    const { suppressed, autoLockEnabled } = world.player;
+    world = createScenario(viewport, { level, suppressed, autoLockEnabled });
+  }
+
   function load(id) {
     const level = getLevel(id);
     if (!level || !unlocked(level, LEVELS.indexOf(level))) return false;
-    world = createScenario(viewport, { level, suppressed: world.player.suppressed });
+    start(level);
     current = level;
     return true;
   }
@@ -54,7 +59,7 @@ export function createLevelManager(viewport, { storage } = {}) {
     load,
     // An already running sandbox level stays replayable if the toggle is turned off.
     replay() {
-      world = createScenario(viewport, { level: current, suppressed: world.player.suppressed });
+      start(current);
       return true;
     },
     advance() {

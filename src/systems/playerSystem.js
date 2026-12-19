@@ -11,8 +11,16 @@ import { disableCamera } from './securitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
 
-export function resolveAim(world, input, movement, view) {
+export function resolveAim(world, input, view, aiming = false) {
   const { player } = world;
+  const bearing = point => Math.atan2(point.y - player.y, point.x - player.x);
+  const point = input.kind === 'pointer' ? { x: input.x + view.x, y: input.y + view.y } : null;
+  const angle = point && Math.hypot(point.x - player.x, point.y - player.y) >= 1
+    ? bearing(point)
+    : input.kind === 'angle' ? input.angle : player.angle;
+
+  if (!aiming || !player.autoLockEnabled) return { angle, target: null };
+
   const visible = visibleGuards(world);
   const cameras = (world.security?.cameras ?? [])
     .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
@@ -20,19 +28,11 @@ export function resolveAim(world, input, movement, view) {
       hasLineOfSight(player.x, player.y, camera.x, camera.y, world.walls))
     .sort((a, b) => a.distance - b.distance)
     .map(({ camera }) => camera);
-  const bearing = point => Math.atan2(point.y - player.y, point.x - player.x);
-
   if (input.kind === 'auto') {
     const target = visible[0] ?? cameras[0] ?? null;
-    if (target) return { angle: bearing(target), target, walking: false };
-    const walking = movement.tilt > 0.1;
-    return { angle: walking ? Math.atan2(movement.y, movement.x) : player.angle, target, walking };
+    return { angle: target ? bearing(target) : angle, target };
   }
 
-  const point = input.kind === 'pointer' ? { x: input.x + view.x, y: input.y + view.y } : null;
-  const angle = point
-    ? (Math.hypot(point.x - player.x, point.y - player.y) < 1 ? player.angle : bearing(point))
-    : input.angle;
   let target = null;
   let nearestArc = AIM.assistArc;
   for (const candidate of [...visible, ...cameras]) {
@@ -49,7 +49,6 @@ export function resolveAim(world, input, movement, view) {
   return {
     angle: target ? lerpAngle(angle, bearing(target), pull) : angle,
     target: !locked || nearestArc <= core ? target : null,
-    walking: false,
   };
 }
 
@@ -61,9 +60,9 @@ function movePlayer(world, movement, aiming, dt) {
     silent ? MOVEMENT.silentWalkCap : Infinity,
     aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
   );
-  const friction = Math.exp(-MOVEMENT.friction * dt);
+  // Use lighter drag under input so the lower thrust can still reach the sprint cap.
+  const friction = Math.exp(-(tilt ? MOVEMENT.driveFriction : MOVEMENT.friction) * dt);
   const thrust = MOVEMENT.acceleration * tilt * dt;
-  // The demo applies drag to the whole velocity, even while the player is moving.
   player.vx = (player.vx + x * thrust) * friction;
   player.vy = (player.vy + y * thrust) * friction;
 
@@ -151,9 +150,12 @@ export function updatePlayer(world, controls, dt) {
   movePlayer(world, movement, aiming, dt);
   const focusRate = player.speed < AIM.stationarySpeed ? AIM.stationaryRate : AIM.movingRate;
   player.focus = clamp(player.focus + (aiming ? focusRate : -AIM.decay) * dt, 0, 1);
-  const { angle, target, walking } = resolveAim(world, aim, movement, view);
+  const directed = aiming || (!movement.tilt && aim.kind === 'pointer');
+  const resolved = directed ? resolveAim(world, aim, view, aiming) : null;
+  const walking = movement.tilt > 0.1 && (!resolved || (aim.kind === 'auto' && !resolved.target));
+  const angle = walking ? Math.atan2(movement.y, movement.x) : resolved?.angle ?? player.angle;
   player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : 1), dt));
-  world.aimTarget = target;
+  world.aimTarget = resolved?.target ?? null;
   updateFootsteps(world, dt);
 }
 

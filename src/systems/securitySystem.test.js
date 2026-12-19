@@ -33,22 +33,26 @@ function alarmWorld(panels = [panelMount], playerX = 200) {
 }
 
 describe('security camera', () => {
-  it('sweeps smoothly between both limits and turns back at the ends', () => {
-    const { sweepPeriod } = SECURITY.camera;
+  it('sweeps at 0.45 rad/s and dwells for 1.2 seconds at both ends', () => {
     const world = makeWorld({
       player: makePlayer({ x: -1000 }),
       security: createSecurity([{ ...cameraMount, minAngle: -0.5, maxAngle: 0.9 }]),
     });
     const [camera] = world.security.cameras;
     expect(camera.angle).toBeCloseTo(-0.5);
-    updateSecurity(world, sweepPeriod / 4);
+    const halfTravel = 0.7 / 0.45;
+    updateSecurity(world, halfTravel);
     expect(camera.angle).toBeCloseTo(0.2);
-    updateSecurity(world, sweepPeriod / 4);
+    updateSecurity(world, halfTravel + 1.1);
     expect(camera.angle).toBeCloseTo(0.9);
-    updateSecurity(world, sweepPeriod / 4);
+    updateSecurity(world, 0.1);
+    expect(camera.angle).toBeCloseTo(0.9);
+    updateSecurity(world, halfTravel);
     expect(camera.angle).toBeCloseTo(0.2);
-    updateSecurity(world, sweepPeriod / 4);
+    updateSecurity(world, halfTravel + 1.1);
     expect(camera.angle).toBeCloseTo(-0.5);
+    updateSecurity(world, 0.1 + halfTravel);
+    expect(camera.angle).toBeCloseTo(0.2);
   });
 
   it('charges only in range, unobstructed, and inside the cone; pulses once per acquisition', () => {
@@ -127,10 +131,10 @@ describe('security camera', () => {
   it('uses the level mount sweep speed and detection range', () => {
     const world = makeWorld({
       player: makePlayer({ x: 95 }),
-      security: createSecurity([{ ...cameraMount, minAngle: -0.2, maxAngle: 0.2, speed: 0.5, range: 80 }]),
+      security: createSecurity([{ ...cameraMount, minAngle: -0.2, maxAngle: 0.2, sweepSpeed: 0.5, range: 80 }]),
     });
     const [camera] = world.security.cameras;
-    updateSecurity(world, 0.5);
+    updateSecurity(world, 0.4);
     expect(camera.angle).toBeCloseTo(0);
     expect(camera.suspicion).toBe(0);
     world.player.x = 79;

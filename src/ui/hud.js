@@ -26,6 +26,7 @@ export function createHud(root = document) {
   const takedown = byId('btn-takedown');
   const sabotage = byId('btn-sabotage');
   const trigger = byId('btn-trigger');
+  const autoLock = byId('btn-auto-lock');
   const suppressor = byId('btn-suppressor');
   const menu = byId('menu-toggle');
   const header = byId('game-hud');
@@ -125,7 +126,7 @@ export function createHud(root = document) {
       });
       for (const [button, action] of [
         [takedown, 'takedown'], [fire, 'fire'], [byId('btn-reload'), 'reload'],
-        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
+        [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
       }
@@ -183,11 +184,12 @@ export function createHud(root = document) {
 
       for (const [button, label, active, key] of [
         [trigger, 'Quick-Tap', quickTap, 'M'], [suppressor, 'Suppressor', player.suppressed, 'Q'],
+        [autoLock, 'Auto-Lock', player.autoLockEnabled],
       ]) {
         const pressed = String(active);
         if (button.getAttribute('aria-pressed') === pressed) continue;
         button.setAttribute('aria-pressed', pressed);
-        button.textContent = `${label}: ${active ? 'ON' : 'OFF'} (${key})`;
+        button.textContent = `${label}: ${active ? 'ON' : 'OFF'}${key ? ` (${key})` : ''}`;
       }
       updateSummary(mission, levels);
     },

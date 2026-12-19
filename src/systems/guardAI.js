@@ -63,7 +63,7 @@ function arriveAtWaypoint(guard) {
   patrol.scanAngle = next === point
     ? guard.baseAngle
     : lerpAngle(guard.angle, Math.atan2(next.y - point.y, next.x - point.x), 0.5);
-  patrol.wait = waypoints.length === 1 ? Infinity : point.wait ?? 0;
+  patrol.wait = waypoints.length === 1 ? Infinity : (point.wait ?? 0) + GUARD.cornerWaitBonus;
   patrol.index = (patrol.index + 1) % waypoints.length;
   patrol.route = null;
   guard.sweepTime = 0;
@@ -128,7 +128,7 @@ function updateResponse(guard, walls, dt) {
   if (!response || shift >= GUARD.retargetDistance || (!response.route.length && shift > 1e-6)) {
     guard.response = response = { goal: target, route: guardRoute(guard, target, walls), scanTime: 0, scanAngle: null };
   }
-  const speed = GUARD.patrolSpeed * (alert ? GUARD.pursuitSpeedScale : GUARD.suspiciousSpeedScale);
+  const speed = alert ? GUARD.pursuitSpeed : GUARD.suspiciousSpeed;
   dt = walkRoute(guard, response.route, speed, dt);
   if (response.route.length || guard.seesPlayer || dt <= 0) return;
 

@@ -1,10 +1,10 @@
-import { MOVEMENT } from '../config.js';
+import { AIM, MOVEMENT } from '../config.js';
 import { createCamera } from '../core/camera.js';
 import { createMission } from '../systems/missionSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
 import { LEVELS } from './levels/index.js';
 
-export function createScenario(viewport, { level = LEVELS[0], suppressed = true } = {}) {
+export function createScenario(viewport, { level = LEVELS[0], suppressed = true, autoLockEnabled = AIM.autoLockEnabled } = {}) {
   const player = {
     ...level.playerSpawn,
     radius: MOVEMENT.radius,
@@ -15,6 +15,7 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true 
     reserve: level.startingAmmo.reserve,
     coins: level.startingAmmo.coins,
     suppressed,
+    autoLockEnabled,
     focus: 0,
     bloom: 0,
     fireCooldown: 0,

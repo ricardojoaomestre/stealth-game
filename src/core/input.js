@@ -54,9 +54,13 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     return autoAim;
   }
 
+  const isAiming = () => keys.has('Space') || mouse.id !== null || sticks.aim.id !== null;
+
   function enqueue(type, { now = performance.now(), aim, usePointer = true } = {}) {
     if (type === 'fire' || type === 'throwCoin') {
-      actions.push({ type, aim: aim ?? (usePointer ? getAim(now) : getStickAim()) });
+      const direction = aim ?? (usePointer ? getAim(now) : getStickAim());
+      // The fixed step may consume a release-to-fire action after the hold has ended.
+      actions.push(type === 'fire' ? { type, aim: direction, aiming: isAiming() } : { type, aim: direction });
       if (type === 'throwCoin') onThrowGesture?.();
     } else {
       actions.push({ type });
@@ -156,9 +160,11 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
   });
 
   window.addEventListener('keyup', event => {
-    if (!keys.delete(event.code) || event.code !== 'Space') return;
-    event.preventDefault();
-    enqueue('fire');
+    if (event.code === 'Space' && keys.has('Space')) {
+      event.preventDefault();
+      enqueue('fire');
+    }
+    keys.delete(event.code);
   });
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -187,7 +193,7 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     enqueue,
     getAim,
     reset,
-    isAiming: () => keys.has('Space') || mouse.id !== null || sticks.aim.id !== null,
+    isAiming,
     get quickTap() { return quickTap; },
     toggleTrigger() {
       quickTap = !quickTap;

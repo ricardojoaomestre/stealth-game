@@ -45,16 +45,20 @@
         </aside>
         <section id="controls-drawer" aria-labelledby="controls-title" hidden>
           <h1 id="controls-title">Controls</h1>
+          <div class="settings aim-setting">
+            <button type="button" id="btn-auto-lock" aria-pressed="false">Auto-Lock: OFF</button>
+          </div>
           <div class="mission-picker">
             <label for="mission-select">Mission Select</label>
             <select id="mission-select"></select>
             <label class="sandbox-option"><input id="sandbox-unlock" type="checkbox"> Sandbox Unlock All</label>
           </div>
-          <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Aim with the mouse
-            or trackpad; an idle pointer lets you auto-aim. Hold left-click or Space to steady, then release to shoot.</p>
+          <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Hold left-click or Space to steady,
+            aim with the mouse or trackpad, then release to shoot. With the pointer idle, aim follows your facing.</p>
           <p><strong>Touch:</strong> Drag on the left to move; smaller tilts are quieter. Drag on the right to aim.
             Hold inside the ring to steady, then cross the dashed line to shoot. Release inside to cancel.
             In Quick-Tap mode, tap the right half to shoot and use FIRE when you want to shoot while holding aim.</p>
+          <p><strong>Auto-Lock:</strong> Optional aim assist works only while holding aim. Walking and running face the direction of travel.</p>
           <p><strong>Takedown:</strong> Sneak into a guard’s blue rear arc. Tap TAKEDOWN or press E (or F away from alarm panels).
             Press R to reload.</p>
           <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw

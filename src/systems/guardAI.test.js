@@ -20,8 +20,9 @@ describe('guard patrols', () => {
     for (let i = 0; i < 240 && guard.x < 99; i++) updateGuards(world, STEP);
     expect(guard.pace).toBeLessThan(GUARD.patrolSpeed / 2);
     for (let i = 0; i < 120 && guard.x < 100; i++) updateGuards(world, STEP);
+    expect(guard.patrol.wait).toBe(1.75);
     const arrivalAngle = guard.angle;
-    for (let i = 0; i < 60; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 156; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 100, y: 0, pace: 0 });
     expect(guard.angle).toBeGreaterThan(arrivalAngle + 0.3);
     for (let i = 0; i < 60; i++) updateGuards(world, STEP);
@@ -33,7 +34,7 @@ describe('guard patrols', () => {
     world.player = hiddenPlayer();
     const visited = world.guards.map(() => new Set());
     const collisions = [];
-    for (let i = 0; i < 24 / STEP; i++) {
+    for (let i = 0; i < 36 / STEP; i++) {
       updateGuards(world, STEP);
       world.guards.forEach((guard, index) => {
         guard.waypoints.forEach((point, waypoint) => {
@@ -61,7 +62,7 @@ describe('guard patrols', () => {
     expect(guard.y).toBeGreaterThan(0);
     for (let i = 0; i < 240 && guard.patrol.route; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 160, y: 0, state: 'PATROL' });
-    for (let i = 0; i < 60; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 180; i++) updateGuards(world, STEP);
     expect(guard.x).toBeGreaterThan(160);
   });
 });
@@ -171,7 +172,7 @@ describe('graduated detection', () => {
     expect(guard.state).toBe('PATROL');
   });
 
-  it('moves at the configured speed ratios on clear routes', () => {
+  it('moves at the configured patrol, investigation, and pursuit speeds on clear routes', () => {
     const make = () => makeWorld({ guards: [makeGuard({ waypoints: [{ x: 300, y: 0 }] })], player: hiddenPlayer() });
     const patrol = make();
     const suspicious = make();
@@ -180,7 +181,8 @@ describe('graduated detection', () => {
     emitSound(pursuit, SOUND.coin, 0, SOUND.coin, 'loud');
     [patrol, suspicious, pursuit].forEach(world => steps(world, 0.7));
     const pace = world => world.guards[0].pace;
-    expect(pace(suspicious) / pace(patrol)).toBeCloseTo(GUARD.suspiciousSpeedScale);
-    expect(pace(pursuit) / pace(patrol)).toBeCloseTo(GUARD.pursuitSpeedScale);
+    for (const [world, speed] of [[patrol, 75], [suspicious, 55], [pursuit, 135]]) {
+      expect(pace(world)).toBeCloseTo(speed * (1 - Math.exp(-GUARD.paceDamping * 0.7)));
+    }
   });
 });

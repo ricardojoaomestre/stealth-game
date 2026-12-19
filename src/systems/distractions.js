@@ -118,8 +118,8 @@ export function coinTrajectory(world, aim, view) {
   return points;
 }
 
-export function drawDistractions(ctx, world, aim, view) {
-  const points = coinTrajectory(world, aim, view);
+export function drawDistractions(ctx, world, aim, view, isVisible) {
+  const points = aim ? coinTrajectory(world, aim, view) : [];
   ctx.save();
   if (points.length) {
     ctx.beginPath();
@@ -132,7 +132,9 @@ export function drawDistractions(ctx, world, aim, view) {
     ctx.stroke();
   }
   ctx.fillStyle = '#fde68a';
-  for (const { x, y, radius, remaining } of world.coins) {
+  for (const coin of world.coins) {
+    if (!isVisible(coin)) continue;
+    const { x, y, radius, remaining } = coin;
     const arc = Math.sin(Math.PI * (1 - remaining / DISTRACTION.flightTime));
     ctx.beginPath();
     ctx.arc(x, y - 6 * arc, radius * (1 + 0.4 * arc), 0, TAU);

@@ -66,8 +66,8 @@ export default {
     },
   ],
   cameras: [
-    { x: 888, y: 415, minAngle: 2.85, maxAngle: 4.5, speed: 1 / 4.4, range: 270, phase: 0.17 },
-    { x: 935, y: 420, minAngle: 0.13, maxAngle: 1.65, speed: 1 / 4.9, range: 250, phase: 0.57 },
+    { x: 888, y: 415, minAngle: 2.85, maxAngle: 4.5, range: 270, phase: 0.17 },
+    { x: 935, y: 420, minAngle: 0.13, maxAngle: 1.65, range: 250, phase: 0.57 },
   ],
   alarmPanels: [
     { x: 499, y: 402, wallSide: 'east' },

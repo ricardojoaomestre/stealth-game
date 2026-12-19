@@ -57,14 +57,14 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Move | WASD; hold Shift to walk silently | Drag on the left half; use a small tilt to stay silent |
-| Aim and shoot | Point to aim. Hold left-click or Space to steady, then release to shoot. An idle pointer lets the closest visible guard take priority. | Drag on the right half to aim. Hold short of the dashed red ring to steady; push across it to shoot. Lift inside the ring to cancel. |
+| Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim. Hold short of the dashed red ring to steady; push across it to shoot. Lift inside the ring to cancel. |
 | Takedown | E, or F when no alarm panel is in reach | Tap **TAKEDOWN** when it appears |
 | Sabotage an alarm panel | Press F within 44px and stay in reach for 1.2 seconds | Tap **SABOTAGE** and stay in reach |
 | Reload | R | Tap **RLD** |
 | Distraction | G or right-click throws toward the pointer; G with an idle pointer throws straight ahead | Tap **COIN** to throw along the right stick or, if idle, straight ahead |
-| Settings | Q toggles the suppressor, M toggles Quick-Tap, T resets the scenario | Open **☰ Controls** |
+| Settings | Open **☰ Controls** for Auto-Lock. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **☰ Controls** |
 
-Wait for **LOCKED** before shooting for a clean elimination. A rushed hit briefly stuns the guard, who then shouts. For a takedown, approach an unalerted guard's blue rear arc. In **Quick-Tap** mode a short tap on the right fires, while dragging aims without firing; tap **FIRE** with another finger to shoot while holding aim.
+Auto-Lock starts off. If enabled, it assists only while holding aim; walking and running still face the direction of travel. **LOCKED** means you have enough shot focus for a lethal hit in either mode. A rushed hit briefly stuns the guard, who then shouts. For a takedown, approach an unalerted guard's blue rear arc. In **Quick-Tap** mode a short tap on the right fires, while dragging aims without firing; tap **FIRE** with another finger to shoot while holding aim.
 
 Hold still in each active objective ring (blue for intel, gold for sabotage), then reach the green extraction zone. The edge arrow points toward the nearest active objective when it is off-screen. If spotted, break line of sight before two seconds of continuous exposure compromises the mission.
 
@@ -74,7 +74,9 @@ Successful extraction unlocks the next mission and saves your best rating in thi
 
 Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Break line of sight to leave a guard searching your last known position. Coins bounce off walls and clink on landing; starting supplies are set per mission.
 
-Blue security cones show where cameras are looking. A camera that gets a clear view for long enough dispatches nearby guards. Any shot that hits a camera disables it, but the glass draws guards to investigate. An alerted guard may sprint to a nearby wall panel. Stun or eliminate the guard before the red activation ring fills, or sabotage the panel. **ALARM ACTIVE** means all guards have been dispatched and their vision cones are wider.
+Walls block sight of guards, cameras, and other entities. The floor plan remains dimly visible, while unobstructed space begins fading after 260 px and falls into deep shadow at 440 px.
+
+Blue security cones show where cameras are looking. Cameras pause at each end of a sweep. A camera that gets a clear view for long enough dispatches nearby guards. Any shot that hits a camera disables it, but the glass draws guards to investigate. An alerted guard may sprint to a nearby wall panel. Stun or eliminate the guard before the red activation ring fills, or sabotage the panel. **ALARM ACTIVE** means all guards have been dispatched and their vision cones are wider.
 
 ## Code map
 
@@ -82,12 +84,12 @@ Blue security cones show where cameras are looking. A camera that gets a clear v
 - `src/config.js` holds gameplay defaults. `src/entities/level.js` creates fresh runtime state from level data.
 - `src/entities/levels/` contains the mission data and campaign order. `src/systems/levelManager.js` handles loading, unlocking, and persistence.
 - `src/core/` handles input, camera, and collision geometry.
-- `src/systems/` handles movement, focus, takedowns, ballistics, guard AI, sound, security, and mission progression.
+- `src/systems/` handles movement, focus, takedowns, ballistics, guard AI, sound, security, visibility, and mission progression.
 - `src/ui/hud.js` connects game state and actions to the HUD and mission debrief.
 
 ## Add a mission
 
 Copy a level object in `src/entities/levels/` and add it to the ordered `LEVELS` array in `index.js`. Keep `id` stable: saved progress is keyed by it. Define the playable `bounds`, perimeter and interior `walls`, spawn, supplies, guards and their waypoint loops, cameras, panels, objectives, and extraction.
 
-- Angles are in radians; time and waypoint waits are in seconds. Camera `speed` is full sweep cycles per second, with an optional starting `phase` from `0` to `1`. A panel's `wallSide` is the direction its accessible face points (`north`, `east`, `south`, or `west`).
+- Angles are in radians; time and waypoint waits are in seconds. Patrol waypoint waits include a 1-second corner bonus. Optional camera `sweepSpeed` is in radians per second; starting `phase` runs from `0` to `1`. A panel's `wallSide` is the direction its accessible face points (`north`, `east`, `south`, or `west`).
 - Objectives without `requires` can be completed in any order. To sequence an objective, list its prerequisite objective IDs in `requires`. A wall with `opensAfter` set to an objective ID is removed when that objective is completed and restored on replay.

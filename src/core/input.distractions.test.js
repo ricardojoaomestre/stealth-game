@@ -8,7 +8,7 @@ function dispatch(target, type, fields) {
   return event;
 }
 
-describe('distraction input', () => {
+describe('playfield input', () => {
   let canvas, input, now;
 
   beforeEach(() => {
@@ -66,6 +66,35 @@ describe('distraction input', () => {
     expect(input.drainActions()).toEqual([
       { type: 'throwCoin', aim: { kind: 'angle', angle: Math.PI / 2 } },
       { type: 'throwCoin', aim: { kind: 'auto' } },
+    ]);
+  });
+
+  it('records whether aim was held when firing, including releases before the next tick', () => {
+    const key = { code: 'Space' };
+    const mouse = { pointerType: 'mouse', pointerId: 1, button: 0, clientX: 120, clientY: 200 };
+    const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };
+    const left = { ...touch, clientX: 100 };
+    dispatch(canvas, 'pointerdown', left);
+    expect(input.isAiming()).toBe(false);
+    dispatch(canvas, 'pointerup', left);
+
+    input.enqueue('fire');
+    dispatch(window, 'keydown', key);
+    expect(input.isAiming()).toBe(true);
+    dispatch(window, 'keyup', key);
+    dispatch(canvas, 'pointerdown', mouse);
+    expect(input.isAiming()).toBe(true);
+    dispatch(canvas, 'pointerup', mouse);
+    input.toggleTrigger();
+    dispatch(canvas, 'pointerdown', touch);
+    expect(input.isAiming()).toBe(true);
+    dispatch(canvas, 'pointerup', touch);
+    expect(input.isAiming()).toBe(false);
+    expect(input.drainActions()).toEqual([
+      { type: 'fire', aim: { kind: 'auto' }, aiming: false },
+      { type: 'fire', aim: { kind: 'auto' }, aiming: true },
+      { type: 'fire', aim: { kind: 'pointer', x: 110, y: 180 }, aiming: true },
+      { type: 'fire', aim: { kind: 'auto' }, aiming: true },
     ]);
   });
 });

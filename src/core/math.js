@@ -80,6 +80,7 @@ export function isCirclePathClear(x, y, endX, endY, radius, walls) {
 }
 
 export function moveCircle(body, walls, dt) {
+  const { x, y, radius } = body;
   body.x += body.vx * dt;
   body.y += body.vy * dt;
   for (let pass = 0; pass < 3; pass++) {
@@ -94,6 +95,14 @@ export function moveCircle(body, walls, dt) {
       body.vx -= hit.nx * inward;
       body.vy -= hit.ny * inward;
     }
-    if (!collided) break;
+    if (!collided) return;
+  }
+  // Opposing corners in a too-narrow gap can undo each other's correction.
+  // Don't carry that penetration into the next step from an initially clear position.
+  const overlaps = (px, py) => walls.some(wall => circleAabb(px, py, radius - 1e-6, wall));
+  if (overlaps(body.x, body.y) && !overlaps(x, y)) {
+    body.x = x;
+    body.y = y;
+    body.vx = body.vy = 0;
   }
 }

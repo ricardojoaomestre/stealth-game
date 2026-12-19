@@ -9,14 +9,30 @@ export const ALARM_LEVEL = { QUIET: 0, LOCAL: 1, FACILITY: 2 };
 const { camera: cameraConfig, panel: panelConfig } = SECURITY;
 const wallFacing = { east: 0, south: Math.PI / 2, west: Math.PI, north: -Math.PI / 2 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const sweepAngle = ({ minAngle, maxAngle, phase }) =>
-  minAngle + (maxAngle - minAngle) * (1 - Math.cos(TAU * phase)) / 2;
+
+function advanceSweep(camera, dt) {
+  const { minAngle, maxAngle, sweepSpeed, travelTime } = camera;
+  if (!travelTime) return;
+  const leg = travelTime + cameraConfig.sweepDwell;
+  const elapsed = camera.sweepTime = (camera.sweepTime + dt) % (2 * leg);
+  const travel = Math.min(elapsed % leg, travelTime) * sweepSpeed;
+  camera.angle = elapsed < leg ? Math.min(minAngle + travel, maxAngle) : Math.max(maxAngle - travel, minAngle);
+}
 
 export function createSecurity(cameras = [], panels = []) {
   return {
-    cameras: cameras.map(({ phase = 0, speed = 1 / cameraConfig.sweepPeriod, range = cameraConfig.range, ...mount }) => {
-      const camera = { ...mount, phase, speed, range, suspicion: 0, latched: false, disabled: false, sparks: 0 };
-      return { ...camera, angle: sweepAngle(camera) };
+    cameras: cameras.map(({ phase = 0, sweepSpeed = cameraConfig.sweepSpeed, range = cameraConfig.range, ...mount }) => {
+      const { minAngle, maxAngle } = mount;
+      const travelTime = sweepSpeed > 0 ? (maxAngle - minAngle) / sweepSpeed : 0;
+      const position = (1 - Math.cos(TAU * phase)) / 2;
+      // Keep each authored phase's starting angle and sweep direction.
+      const sweepTime = phase <= 0.5 ? position * travelTime :
+        travelTime + cameraConfig.sweepDwell + (1 - position) * travelTime;
+      const camera = {
+        ...mount, sweepSpeed, travelTime, sweepTime, range, angle: minAngle + (maxAngle - minAngle) * position,
+        suspicion: 0, latched: false, disabled: false, sparks: 0,
+      };
+      return camera;
     }),
     panels: panels.map(panel => ({ ...panel, angle: wallFacing[panel.wallSide] ?? panel.angle, sabotaged: false })),
     level: ALARM_LEVEL.QUIET,
@@ -50,8 +66,7 @@ function updateCamera(world, camera, dt) {
     camera.sparks = Math.max(0, camera.sparks - dt);
     return;
   }
-  camera.phase = (camera.phase + dt * camera.speed) % 1;
-  camera.angle = sweepAngle(camera);
+  advanceSweep(camera, dt);
   const seesPlayer = visionSample(camera, world.player, world.walls, camera.range, cameraConfig.halfArc);
   if (!seesPlayer) {
     camera.suspicion = Math.max(0, camera.suspicion - cameraConfig.suspicionDecay * dt);
@@ -155,9 +170,9 @@ export function updateSecurity(world, dt) {
   for (const camera of security.cameras) updateCamera(world, camera, dt);
 }
 
-export function drawSecurityCones(ctx, { security, walls }) {
+export function drawSecurityCones(ctx, { security, walls }, isVisible) {
   for (const camera of security.cameras) {
-    if (camera.disabled) continue;
+    if (camera.disabled || !isVisible(camera)) continue;
     const color = camera.suspicion >= 1 ? '#fb71853b' : camera.suspicion > 0 ? '#fbbf2433' : '#22d3ee24';
     drawVisionCone(ctx, camera, walls, camera.range, cameraConfig.halfArc, color);
   }
@@ -175,9 +190,10 @@ function drawProgress(ctx, { x, y }, radius, fraction, color) {
   ctx.stroke();
 }
 
-export function drawSecurityDevices(ctx, world, reducedMotion) {
+export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
   ctx.save();
   for (const camera of world.security.cameras) {
+    if (!isVisible(camera)) continue;
     const { x, y, angle, disabled, sparks, suspicion } = camera;
     ctx.save();
     ctx.translate(x, y);
@@ -203,6 +219,7 @@ export function drawSecurityDevices(ctx, world, reducedMotion) {
     }
   }
   for (const panel of world.security.panels) {
+    if (!isVisible(panel)) continue;
     ctx.save();
     ctx.translate(panel.x, panel.y);
     ctx.rotate(panel.angle);
@@ -214,12 +231,16 @@ export function drawSecurityDevices(ctx, world, reducedMotion) {
     ctx.fillRect(-1, -3, 3, 6);
     ctx.restore();
   }
-  for (const { alarmRun } of world.guards) {
-    if (alarmRun && !alarmRun.route.length && canUseAlarm(world, alarmRun.panel)) {
+  for (const guard of world.guards) {
+    const { alarmRun } = guard;
+    if (alarmRun && !alarmRun.route.length && canUseAlarm(world, alarmRun.panel) &&
+        isVisible(guard) && isVisible(alarmRun.panel)) {
       drawProgress(ctx, alarmRun.panel, 16, alarmRun.elapsed / panelConfig.activationTime, '#fb7185');
     }
   }
   const { sabotage } = world.security;
-  if (sabotage) drawProgress(ctx, sabotage.panel, 21, sabotage.elapsed / panelConfig.sabotageTime, '#67e8f9');
+  if (sabotage && isVisible(sabotage.panel)) {
+    drawProgress(ctx, sabotage.panel, 21, sabotage.elapsed / panelConfig.sabotageTime, '#67e8f9');
+  }
   ctx.restore();
 }
