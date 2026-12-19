@@ -33,23 +33,23 @@ function alarmWorld(panels = [panelMount], playerX = 200) {
 }
 
 describe('security camera', () => {
-  it('sweeps at 0.45 rad/s and dwells for 1.2 seconds at both ends', () => {
+  it('sweeps at 0.28 rad/s and dwells for 1.6 seconds at both ends', () => {
     const world = makeWorld({
       player: makePlayer({ x: -1000 }),
       security: createSecurity([{ ...cameraMount, minAngle: -0.5, maxAngle: 0.9 }]),
     });
     const [camera] = world.security.cameras;
     expect(camera.angle).toBeCloseTo(-0.5);
-    const halfTravel = 0.7 / 0.45;
+    const halfTravel = 0.7 / 0.28;
     updateSecurity(world, halfTravel);
     expect(camera.angle).toBeCloseTo(0.2);
-    updateSecurity(world, halfTravel + 1.1);
+    updateSecurity(world, halfTravel + 1.5);
     expect(camera.angle).toBeCloseTo(0.9);
     updateSecurity(world, 0.1);
     expect(camera.angle).toBeCloseTo(0.9);
     updateSecurity(world, halfTravel);
     expect(camera.angle).toBeCloseTo(0.2);
-    updateSecurity(world, halfTravel + 1.1);
+    updateSecurity(world, halfTravel + 1.5);
     expect(camera.angle).toBeCloseTo(-0.5);
     updateSecurity(world, 0.1 + halfTravel);
     expect(camera.angle).toBeCloseTo(0.2);

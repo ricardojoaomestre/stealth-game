@@ -14,6 +14,23 @@ function formatElapsed(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+function bindTap(button, activate) {
+  let touchRelease = -Infinity;
+  // Secondary touches may not produce a click while another finger holds the aim stick.
+  button.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'touch') return;
+    touchRelease = event.timeStamp;
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    if (!button.disabled && event.clientX >= left && event.clientX <= right &&
+        event.clientY >= top && event.clientY <= bottom) activate(true);
+  });
+  button.addEventListener('click', event => {
+    const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+    if (event.detail > 0 && (touch || !event.pointerType) && event.timeStamp - touchRelease < 500) return;
+    activate(touch);
+  });
+}
+
 export function createHud(root = document) {
   const byId = id => root.querySelector(`#${id}`);
   const ammo = byId('ammo-display');
@@ -26,6 +43,7 @@ export function createHud(root = document) {
   const takedown = byId('btn-takedown');
   const sabotage = byId('btn-sabotage');
   const trigger = byId('btn-trigger');
+  const outerRing = byId('btn-outer-ring');
   const autoLock = byId('btn-auto-lock');
   const suppressor = byId('btn-suppressor');
   const menu = byId('menu-toggle');
@@ -43,7 +61,6 @@ export function createHud(root = document) {
   const takedowns = byId('summary-takedowns');
   const time = byId('summary-time');
   const alarms = byId('summary-alarms');
-  let introTimer;
   let choosingAfterMission = false;
 
   function showDrawer(open) {
@@ -74,14 +91,9 @@ export function createHud(root = document) {
     sandbox.checked = levels.sandbox;
   }
 
-  function hideIntro() {
-    clearTimeout(introTimer);
-    intro.hidden = true;
-  }
-
   function updateSummary(mission, levels) {
     if (!missionEnded(mission) || summary.open || choosingAfterMission) return;
-    hideIntro();
+    intro.hidden = true;
     showDrawer(false);
     byId('summary-mission').textContent = levels.current.codeName;
     title.textContent = mission.phase === 'COMPLETE' ? 'Mission complete' : 'Mission compromised';
@@ -104,13 +116,12 @@ export function createHud(root = document) {
       showDrawer(false);
       updateSelector(levels);
       if (focus) byId('game').focus({ preventScroll: true });
-      hideIntro();
+      intro.hidden = true;
       byId('intro-code').textContent = levels.current.codeName;
       byId('intro-briefing').textContent = levels.current.briefing;
       // Recompute display before unhiding so a fast switch restarts the fade.
       void intro.offsetWidth;
       intro.hidden = false;
-      introTimer = setTimeout(hideIntro, 3000);
     },
     bind(enqueue, progression) {
       select.addEventListener('change', () => progression.select(select.value));
@@ -125,7 +136,7 @@ export function createHud(root = document) {
         select.focus({ preventScroll: true });
       });
       for (const [button, action] of [
-        [takedown, 'takedown'], [fire, 'fire'], [byId('btn-reload'), 'reload'],
+        [takedown, 'takedown'], [byId('btn-reload'), 'reload'], [outerRing, 'outerRingMode'],
         [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
@@ -133,24 +144,12 @@ export function createHud(root = document) {
       // Start on press, including a secondary touch. A keyboard click has no pointer press.
       sabotage.addEventListener('pointerdown', event => { if (event.button === 0) enqueue('sabotage'); });
       sabotage.addEventListener('click', event => { if (event.detail === 0) enqueue('sabotage'); });
-      const toss = () => enqueue('throwCoin', { usePointer: false });
-      let touchRelease = -Infinity;
-      // Secondary touches may not produce a click while another finger holds the aim stick.
-      coin.addEventListener('pointerup', event => {
-        if (event.pointerType !== 'touch') return;
-        touchRelease = event.timeStamp;
-        const { left, right, top, bottom } = coin.getBoundingClientRect();
-        if (!coin.disabled && event.clientX >= left && event.clientX <= right &&
-            event.clientY >= top && event.clientY <= bottom) toss();
-      });
-      coin.addEventListener('click', event => {
-        if (event.pointerType === 'touch' ||
-            (!event.pointerType && event.detail > 0 && event.timeStamp - touchRelease < 500)) return;
-        toss();
-      });
+      bindTap(fire, touch => enqueue('fire', { usePointer: !touch }));
+      bindTap(coin, () => enqueue('throwCoin', { usePointer: false }));
     },
-    update(world, { aiming, quickTap }, levels) {
+    update(world, { aiming, quickTap, outerRingFire }, levels) {
       const { player, guards, cqcCandidate, mission, security } = world;
+      if (mission.elapsed >= 3 - 1e-9) intro.hidden = true;
       const locked = isLocked(player);
       const exposed = guards.some(hasAlertSight);
       const alerted = guards.some(guard => guard.state === 'ALERT');
@@ -184,6 +183,7 @@ export function createHud(root = document) {
 
       for (const [button, label, active, key] of [
         [trigger, 'Quick-Tap', quickTap, 'M'], [suppressor, 'Suppressor', player.suppressed, 'Q'],
+        [outerRing, 'Outer-Ring Fire', outerRingFire],
         [autoLock, 'Auto-Lock', player.autoLockEnabled],
       ]) {
         const pressed = String(active);

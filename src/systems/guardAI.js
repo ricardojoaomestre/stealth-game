@@ -1,7 +1,10 @@
-import { AIM, GUARD, SECURITY } from '../config.js';
-import { clamp, damp, hasLineOfSight, lerpAngle, TAU } from '../core/math.js';
+import { AIM, GUARD, SECURITY, SOUND } from '../config.js';
+import { angleDiff, clamp, damp, hasLineOfSight, lerpAngle, TAU } from '../core/math.js';
 import { visionSample } from '../core/vision.js';
-import { addSuspicion, isGuardActive, recordDetection, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
+import { emitSound } from './acoustics.js';
+import {
+  addSuspicion, alertGuard, isGuardActive, recordDetection, rememberPlayerPosition, setGuardTarget,
+} from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
 import { canUseAlarm, findAlarmRun, guardVisionHalfArc, triggerFacilityAlarm } from './securitySystem.js';
 
@@ -16,7 +19,7 @@ export function visibleGuards(world, range = AIM.range) {
 }
 
 export const canTakedown = guard => !guard.seesPlayer && !(guard.stun > 0) &&
-  (guard.state === 'PATROL' || (guard.state === 'SUSPICIOUS' && guard.target?.kind === 'coin'));
+  guard.state === 'PATROL';
 
 // Velocity stays on each validated route segment, so damping can't cut through a corner.
 function walkRoute(guard, route, speed, dt) {
@@ -63,7 +66,8 @@ function arriveAtWaypoint(guard) {
   patrol.scanAngle = next === point
     ? guard.baseAngle
     : lerpAngle(guard.angle, Math.atan2(next.y - point.y, next.x - point.x), 0.5);
-  patrol.wait = waypoints.length === 1 ? Infinity : (point.wait ?? 0) + GUARD.cornerWaitBonus;
+  patrol.wait = waypoints.length === 1 ? Infinity :
+    clamp(GUARD.cornerWaitMin + (point.wait ?? 0), GUARD.cornerWaitMin, GUARD.cornerWaitMax);
   patrol.index = (patrol.index + 1) % waypoints.length;
   patrol.route = null;
   guard.sweepTime = 0;
@@ -126,7 +130,9 @@ function updateResponse(guard, walls, dt) {
   let response = guard.response;
   const shift = response ? Math.hypot(target.x - response.goal.x, target.y - response.goal.y) : Infinity;
   if (!response || shift >= GUARD.retargetDistance || (!response.route.length && shift > 1e-6)) {
-    guard.response = response = { goal: target, route: guardRoute(guard, target, walls), scanTime: 0, scanAngle: null };
+    guard.response = response = {
+      goal: target, route: guardRoute(guard, target, walls), scanTime: 0, scanAngle: null, scanDirection: 1,
+    };
   }
   const speed = alert ? GUARD.pursuitSpeed : GUARD.suspiciousSpeed;
   dt = walkRoute(guard, response.route, speed, dt);
@@ -135,9 +141,9 @@ function updateResponse(guard, walls, dt) {
   response.scanAngle ??= guard.angle;
   response.scanTime += dt;
   const duration = alert ? GUARD.searchDuration : GUARD.investigateDuration;
-  const arc = alert ? GUARD.alertSweepArc : GUARD.sweepArc;
-  const bearing = response.scanAngle + Math.sin(TAU * response.scanTime / duration) * arc;
-  guard.angle = lerpAngle(guard.angle, bearing, damp(GUARD.trackingTurn, dt));
+  // Ease a full turn, then reverse for the next sweep. Both sides and the rear pass through the cone.
+  const sweep = (1 - Math.cos(Math.PI * (response.scanTime / duration % 2))) / 2;
+  guard.angle = response.scanAngle + response.scanDirection * TAU * sweep;
   if (alert) {
     // Keep the full alert during the LKP sweep, then step down into a suspicious scan.
     const excess = response.scanTime - duration;
@@ -147,6 +153,7 @@ function updateResponse(guard, walls, dt) {
       guard.confirmedDetection = false;
       response.scanTime = 0;
       response.scanAngle = guard.angle;
+      response.scanDirection *= -1;
     }
   } else {
     // A weak clue still gets a complete scan even if its meter reaches the threshold early.
@@ -193,22 +200,28 @@ export function updateGuards(world, dt) {
     const halfArc = guardVisionHalfArc(world, guard);
     const range = guard.visionRange ?? GUARD.visionRange;
     const vision = visionSample(guard, player, walls, range, halfArc);
-    guard.seesPlayer = !!vision;
-    if (vision) {
+    const instinct = guard.state !== 'PATROL' &&
+      Math.hypot(player.x - guard.x, player.y - guard.y) <= GUARD.instinctRange &&
+      hasLineOfSight(guard.x, guard.y, player.x, player.y, walls);
+    guard.seesPlayer = instinct || !!vision;
+    if (instinct) {
+      if (guard.state !== 'ALERT') alertGuard(guard, player, 'player');
+      guard.alarmRun = null;
+    } else if (vision) {
       const depth = clamp((vision.distance - GUARD.closeVisionRange) / Math.max(1, range - GUARD.closeVisionRange), 0, 1);
       const difficulty = Math.max(depth, vision.offset / halfArc);
       const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
       if (guard.state !== 'ALERT') addSuspicion(guard, player, 'player', dt / exposureTime);
-      if (guard.state === 'ALERT') {
-        setGuardTarget(guard, player, 'player');
-        rememberPlayerPosition(world, player);
-        recordDetection(world, guard);
-      }
     } else if (guard.state === 'PATROL') {
       discoverBody(guard, bodies, walls, halfArc);
     }
+    if (guard.seesPlayer && guard.state === 'ALERT') {
+      setGuardTarget(guard, player, 'player');
+      rememberPlayerPosition(world, player);
+      recordDetection(world, guard);
+    }
 
-    if (guard.state === 'ALERT' && updateAlarmRun(world, guard, dt)) continue;
+    if (guard.state === 'ALERT' && !instinct && updateAlarmRun(world, guard, dt)) continue;
     if (guard.state === 'PATROL') {
       if (!vision) {
         guard.suspicion = Math.max(0, guard.suspicion - dt * GUARD.suspicionDecay);
@@ -217,6 +230,23 @@ export function updateGuards(world, dt) {
     } else {
       updateResponse(guard, walls, dt);
     }
-    if (vision) face(guard, player, dt);
+    if (instinct && (guard.x !== player.x || guard.y !== player.y)) {
+      guard.angle += angleDiff(guard.angle, Math.atan2(player.y - guard.y, player.x - guard.x));
+    } else if (vision) {
+      face(guard, player, dt);
+    }
+  }
+
+  // Include transitions from hearing, camera dispatch and grazes. Snapshot each step's calls
+  // so an ally that alerts in response cannot make the broadcast order depend on guard order.
+  const shouts = [];
+  for (const guard of guards) {
+    if (guard.alertShout) {
+      shouts.push(guard.alertShout);
+      guard.alertShout = null;
+    }
+  }
+  for (const { x, y } of shouts) {
+    emitSound(world, x, y, SOUND.shout, 'shout');
   }
 }

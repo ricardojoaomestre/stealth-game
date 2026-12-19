@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GUARD, SOUND, WEAPON } from '../config.js';
-import { circleAabb } from '../core/math.js';
+import { angleDiff, circleAabb, TAU } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
 import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
@@ -17,15 +17,15 @@ describe('guard patrols', () => {
     const first = guard.x;
     updateGuards(world, STEP);
     expect(guard.x - first).toBeGreaterThan(first);
-    for (let i = 0; i < 240 && guard.x < 99; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 420 && guard.x < 99; i++) updateGuards(world, STEP);
     expect(guard.pace).toBeLessThan(GUARD.patrolSpeed / 2);
     for (let i = 0; i < 120 && guard.x < 100; i++) updateGuards(world, STEP);
-    expect(guard.patrol.wait).toBe(1.75);
+    expect(guard.patrol.wait).toBe(3.25);
     const arrivalAngle = guard.angle;
     for (let i = 0; i < 156; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 100, y: 0, pace: 0 });
     expect(guard.angle).toBeGreaterThan(arrivalAngle + 0.3);
-    for (let i = 0; i < 60; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 260; i++) updateGuards(world, STEP);
     expect(guard.y).toBeGreaterThan(0);
   });
 
@@ -34,7 +34,7 @@ describe('guard patrols', () => {
     world.player = hiddenPlayer();
     const visited = world.guards.map(() => new Set());
     const collisions = [];
-    for (let i = 0; i < 36 / STEP; i++) {
+    for (let i = 0; i < 60 / STEP; i++) {
       updateGuards(world, STEP);
       world.guards.forEach((guard, index) => {
         guard.waypoints.forEach((point, waypoint) => {
@@ -62,7 +62,7 @@ describe('guard patrols', () => {
     expect(guard.y).toBeGreaterThan(0);
     for (let i = 0; i < 240 && guard.patrol.route; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 160, y: 0, state: 'PATROL' });
-    for (let i = 0; i < 180; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 360; i++) updateGuards(world, STEP);
     expect(guard.x).toBeGreaterThan(160);
   });
 });
@@ -85,7 +85,7 @@ describe('body discovery', () => {
     updateGuards(world, STEP);
     expect(guard.state).toBe('SUSPICIOUS');
     expect(guard.target).toEqual({ x: 200, y: 0, kind: 'body' });
-    for (let i = 0; i < 540 && guard.response?.route.length; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 850 && guard.response?.route.length; i++) updateGuards(world, STEP);
     expect(guard.x).toBe(200);
     let maxAngle = 0;
     for (let i = 0; i < 120; i++) {
@@ -94,7 +94,7 @@ describe('body discovery', () => {
     }
     expect(maxAngle).toBeGreaterThan(GUARD.sweepArc / 2);
     expect(guard.x).toBe(200);
-    for (let i = 0; i < 720; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 950; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 100, y: 0, state: 'PATROL', suspicion: 0 });
   });
 });
@@ -181,8 +181,62 @@ describe('graduated detection', () => {
     emitSound(pursuit, SOUND.coin, 0, SOUND.coin, 'loud');
     [patrol, suspicious, pursuit].forEach(world => steps(world, 0.7));
     const pace = world => world.guards[0].pace;
-    for (const [world, speed] of [[patrol, 75], [suspicious, 55], [pursuit, 135]]) {
+    for (const [world, speed] of [[patrol, 52], [suspicious, 40], [pursuit, 105]]) {
       expect(pace(world)).toBeCloseTo(speed * (1 - Math.exp(-GUARD.paceDamping * 0.7)));
     }
+  });
+
+  it.each([['SUSPICIOUS', GUARD.investigateDuration], ['ALERT', GUARD.searchDuration]])(
+    'sweeps all bearings at the target in %s, then reverses direction',
+    (state, duration) => {
+      const guard = makeGuard({ state, suspicion: 1, target: { x: 0, y: 0, kind: 'body' } });
+      const world = makeWorld({ player: hiddenPlayer(), guards: [guard] });
+      const bearings = new Set();
+      for (let i = 0; i < duration / STEP; i++) {
+        updateGuards(world, STEP);
+        bearings.add(Math.floor(((guard.angle % TAU + TAU) % TAU) / (TAU / 8)));
+        expect(guard).toMatchObject({ x: 0, y: 0 });
+      }
+      expect(bearings.size).toBe(8);
+      const end = guard.angle;
+      steps(world, 0.3);
+      expect(guard.angle).toBeLessThan(end);
+    },
+  );
+
+  it.each(['SUSPICIOUS', 'ALERT'])('instantly tracks the player directly behind a %s guard at 55px', state => {
+    const guard = makeGuard({ state, suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
+    const world = makeWorld({ player: makePlayer({ x: -55 }), guards: [guard] });
+    updateGuards(world, STEP);
+    expect(guard).toMatchObject({
+      state: 'ALERT', seesPlayer: true, target: { x: -55, y: 0, kind: 'player' },
+    });
+    expect(angleDiff(guard.angle, Math.PI)).toBeCloseTo(0);
+  });
+
+  it.each([
+    ['PATROL', -55, []],
+    ['SUSPICIOUS', -56, []],
+    ['ALERT', -55, [{ x: -32, y: -40, w: 8, h: 80 }]],
+  ])('does not use proximity instinct for %s at x=%s if the state, distance, or wall rules it out', (state, x, walls) => {
+    const guard = makeGuard({ state, suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
+    const world = makeWorld({ player: makePlayer({ x }), guards: [guard], walls });
+    updateGuards(world, STEP);
+    expect(guard.seesPlayer).toBe(false);
+    expect(guard.state).toBe(state);
+  });
+
+  it('shouts once on entering ALERT and draws allies within 220px to the source', () => {
+    const guard = makeGuard({ state: 'SUSPICIOUS', suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
+    const ally = makeGuard({ x: 220 });
+    const distant = makeGuard({ x: 221 });
+    const world = makeWorld({ player: makePlayer({ x: -55 }), guards: [ally, guard, distant] });
+    updateGuards(world, STEP);
+    expect(world.ripples).toMatchObject([{ x: 0, y: 0, maxRadius: 220 }]);
+    expect(ally).toMatchObject({ state: 'SUSPICIOUS', target: { x: 0, y: 0, kind: 'shout' } });
+    expect(distant.state).toBe('PATROL');
+    steps(world, 0.1);
+    expect(world.ripples).toHaveLength(1);
+    expect(ally.x).toBeLessThan(220);
   });
 });

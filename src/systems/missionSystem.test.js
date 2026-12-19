@@ -17,29 +17,37 @@ describe('mission progression', () => {
   // Delays are fixed-step waits that let the live patrols and cameras pass.
   it.each([
     {
-      level: LEVELS[0], start: 150, hold: 240,
-      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145]],
+      level: LEVELS[0], hold: 240,
+      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 660]],
       inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
     },
     {
-      level: LEVELS[1], start: 1050, hold: 360,
-      outbound: [[680, 285], [704, 224], [815, 224], [815, 124, 210], [1004, 124, 60]],
-      inbound: [[815, 124], [815, 224], [704, 224], [680, 285], [185, 285], [185, 180]],
+      level: LEVELS[1], hold: 360,
+      outbound: [
+        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 150],
+        [818, 639], [1047, 621, 1500], [1035, 537, 1680], [1027, 441], [1020, 380],
+        [1080, 342, 90], [1080, 234], [1080, 132], [1004, 132],
+      ],
+      inbound: [
+        [1080, 132], [1080, 234], [1080, 342], [1020, 380], [1027, 441], [1035, 537],
+        [1047, 621], [818, 639], [680, 618], [473, 621], [360, 621], [360, 488],
+        [275, 468], [275, 285], [185, 285], [185, 180],
+      ],
     },
     {
-      level: LEVELS[2], start: 0, hold: 245,
+      level: LEVELS[2], hold: 245,
       outbound: [
-        [540, 326], [540, 145], [828, 149, 420], [540, 145, 285], // Hack the terminal.
-        [540, 326], [333, 358], [333, 504], [422, 504],
-        [420, 665], [661, 666], [666, 586], [951, 586], // Enter via the service route.
+        [540, 326], [540, 145], [828, 149, 960], [540, 145, 300], // Hack the terminal.
+        [540, 326, 1620], [333, 358, 120], [333, 504, 420], [422, 504],
+        [420, 665, 1440], [661, 666, 120], [666, 586], [951, 586], // Enter via the service route.
         [950, 744], [1208, 705],
       ],
       inbound: [
-        [1208, 806], [950, 806], [949, 586], [663, 586], [661, 684], [565, 684], [424, 666],
-        [415, 502], [332, 504, 60], [333, 358, 30], [168, 327], [160, 165],
+        [1208, 806], [950, 806], [949, 586, 600], [663, 586], [661, 684], [565, 684, 60], [424, 666, 480],
+        [415, 502], [332, 504], [333, 358], [168, 327], [160, 165],
       ],
     },
-  ])('supports a full GHOST run in $level.id with live patrols', ({ level, start, hold, outbound, inbound }) => {
+  ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound }) => {
     const world = createScenario({ width: 800, height: 600 }, { level });
     const tick = (x = 0, y = 0, tilt = 0) => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
@@ -52,7 +60,7 @@ describe('mission progression', () => {
       for (const [x, y, delay = 0] of points) {
         wait(delay);
         let reached = false;
-        for (let i = 0; i < 650; i++) {
+        for (let i = 0; i < 1500; i++) {
           const dx = x - world.player.x;
           const dy = y - world.player.y;
           const distance = Math.hypot(dx, dy);
@@ -62,7 +70,6 @@ describe('mission progression', () => {
         expect(reached, `reached (${x}, ${y})`).toBe(true);
       }
     };
-    wait(start);
     walk(outbound);
     wait(hold);
     expect(world.mission.phase).toBe('EXTRACT');

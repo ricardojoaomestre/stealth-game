@@ -1,5 +1,5 @@
-import { AIM, CQC, GUARD, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
-import { addTrauma } from '../core/camera.js';
+import { AIM, CQC, GUARD, INPUT, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
+import { addTrauma, screenToWorld } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
   moveCircle, segmentAabbTime, segmentCircleTime,
@@ -14,7 +14,7 @@ export const isLocked = player => player.focus >= AIM.lockThreshold;
 export function resolveAim(world, input, view, aiming = false) {
   const { player } = world;
   const bearing = point => Math.atan2(point.y - player.y, point.x - player.x);
-  const point = input.kind === 'pointer' ? { x: input.x + view.x, y: input.y + view.y } : null;
+  const point = input.kind === 'pointer' ? screenToWorld(input, view) : null;
   const angle = point && Math.hypot(point.x - player.x, point.y - player.y) >= 1
     ? bearing(point)
     : input.kind === 'angle' ? input.angle : player.angle;
@@ -154,7 +154,8 @@ export function updatePlayer(world, controls, dt) {
   const resolved = directed ? resolveAim(world, aim, view, aiming) : null;
   const walking = movement.tilt > 0.1 && (!resolved || (aim.kind === 'auto' && !resolved.target));
   const angle = walking ? Math.atan2(movement.y, movement.x) : resolved?.angle ?? player.angle;
-  player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : 1), dt));
+  const stickTurn = INPUT.minAimTurnScale + (1 - INPUT.minAimTurnScale) * (aim.strength ?? 1);
+  player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : stickTurn), dt));
   world.aimTarget = resolved?.target ?? null;
   updateFootsteps(world, dt);
 }
@@ -258,7 +259,6 @@ export function updateBullets(world, dt) {
         alertGuard(guard, origin, 'loud', { redirect: true });
         rememberPlayerPosition(world, origin);
         recordDetection(world, guard);
-        emitSound(world, guard.x, guard.y, SOUND.shout, 'shout');
       }
     } else if (impact !== Infinity) {
       emitSound(world, bullet.x + (x - bullet.x) * impact, bullet.y + (y - bullet.y) * impact, SOUND.impact, 'impact');

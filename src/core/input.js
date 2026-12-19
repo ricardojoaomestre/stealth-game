@@ -17,20 +17,24 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
   const actions = [];
   const sticks = { move: makeStick(), aim: makeStick() };
   const mouse = { id: null, x: 0, y: 0, lastActive: -Infinity };
+  let outerRingFire = INPUT.outerRingFire;
   let quickTap = false;
+  let triggerBlocked = false;
 
   function localPoint(event) {
     const rect = canvas.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width };
   }
 
-  function moveStick(stick, point) {
+  function moveStick(stick, point, aiming = false) {
     const dx = point.x - stick.x;
     const dy = point.y - stick.y;
     const distance = Math.hypot(dx, dy);
     stick.travel = Math.max(stick.travel, distance);
-    stick.magnitude = Math.min(1, distance / INPUT.stickRadius);
-    stick.tilt = clamp((stick.magnitude - INPUT.deadzone) / (1 - INPUT.deadzone), 0, 1);
+    const radius = aiming ? INPUT.aimStickRadius : INPUT.stickRadius;
+    stick.magnitude = Math.min(1, distance / radius);
+    const norm = clamp((stick.magnitude - INPUT.deadzone) / (1 - INPUT.deadzone), 0, 1);
+    stick.tilt = aiming ? Math.pow(norm, INPUT.aimResponse) : norm;
     stick.dx = stick.tilt ? dx / distance : 0;
     stick.dy = stick.tilt ? dy / distance : 0;
   }
@@ -43,7 +47,7 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
 
   function getStickAim() {
     const { aim } = sticks;
-    return aim.tilt ? { kind: 'angle', angle: Math.atan2(aim.dy, aim.dx) } : autoAim;
+    return aim.tilt ? { kind: 'angle', angle: Math.atan2(aim.dy, aim.dx), strength: aim.tilt } : autoAim;
   }
 
   function getAim(now) {
@@ -83,6 +87,7 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
       const stick = point.x < point.width / 2 ? sticks.move : sticks.aim;
       if (stick.id !== null) return;
       Object.assign(stick, makeStick(), { id: event.pointerId, x: point.x, y: point.y, started: now });
+      if (stick === sticks.aim) triggerBlocked = false;
     }
 
     canvas.setPointerCapture(event.pointerId);
@@ -99,8 +104,8 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     if (move.id === event.pointerId) moveStick(move, point);
     if (aim.id !== event.pointerId) return;
 
-    moveStick(aim, point);
-    if (quickTap) return;
+    moveStick(aim, point, true);
+    if (!outerRingFire || triggerBlocked) return;
     if (aim.magnitude >= INPUT.outerTrigger && !aim.fired) {
       enqueue('fire', { now });
       aim.fired = true;
@@ -121,8 +126,8 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     }
     if (move.id === event.pointerId) Object.assign(move, makeStick());
     if (aim.id === event.pointerId) {
-      if (!cancelled && quickTap && !aim.fired) {
-        moveStick(aim, localPoint(event));
+      if (!cancelled && quickTap && !triggerBlocked) {
+        moveStick(aim, localPoint(event), true);
         if (now - aim.started < INPUT.quickTapMs && aim.travel < INPUT.quickTapTravel) enqueue('fire', { now });
       }
       Object.assign(aim, makeStick());
@@ -194,11 +199,17 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     getAim,
     reset,
     isAiming,
+    get outerRingFire() { return outerRingFire; },
     get quickTap() { return quickTap; },
+    toggleOuterRing() {
+      outerRingFire = !outerRingFire;
+      if (outerRingFire) quickTap = false;
+      triggerBlocked = sticks.aim.id !== null;
+    },
     toggleTrigger() {
       quickTap = !quickTap;
-      // Changing mode mid-gesture should not turn an existing hold into a tap.
-      if (sticks.aim.id !== null) sticks.aim.fired = true;
+      if (quickTap) outerRingFire = false;
+      triggerBlocked = sticks.aim.id !== null;
     },
     drainActions: () => actions.splice(0),
     getMovement() {

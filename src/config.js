@@ -4,11 +4,11 @@ export const LOOP = { step: 1 / 120, maxFrame: 0.05 };
 
 export const MOVEMENT = {
   radius: 16,
-  acceleration: 1750,
+  acceleration: 1300,
   friction: 15,
   driveFriction: 7,
-  maxRunSpeed: 215,
-  silentWalkCap: 105,
+  maxRunSpeed: 155,
+  silentWalkCap: 78,
   aimWalkScale: 0.9,
 };
 
@@ -19,7 +19,7 @@ export const AIM = {
   movingRate: 0.9,
   decay: 2.8,
   lockThreshold: 0.80,
-  turnSpeed: 11,
+  turnSpeed: 9.5,
   range: 380,
   assistArc: 0.28,
   lockAssistArc: 0.12,
@@ -69,15 +69,16 @@ export const GUARD = {
   suspicionDecay: 0.12,
   sweepRate: 0.9,
   sweepArc: 0.65,
-  patrolSpeed: 75,
-  suspiciousSpeed: 55,
-  pursuitSpeed: 135,
-  cornerWaitBonus: 1,
+  patrolSpeed: 52,
+  suspiciousSpeed: 40,
+  pursuitSpeed: 105,
+  cornerWaitMin: 2.5,
+  cornerWaitMax: 3.5,
   paceDamping: 8,
   brakingDistance: 24,
   bodyVisionRange: 200,
   bodySuspicion: 0.65,
-  alertSweepArc: 1.2,
+  instinctRange: 55,
   trackingTurn: 10,
   investigateDuration: 3.5,
   searchDuration: 4,
@@ -93,8 +94,8 @@ export const SECURITY = {
     halfArc: radians(24),
     detectionTime: 0.8,
     suspicionDecay: 0.8,
-    sweepSpeed: 0.45,
-    sweepDwell: 1.2,
+    sweepSpeed: 0.28,
+    sweepDwell: 1.6,
     sweeps: {
       north: [radians(-147), radians(-33)],
       west: [radians(123), radians(237)],
@@ -120,7 +121,7 @@ export const SOUND = {
   reload: 65,
   impact: 70,
   coin: 180,
-  shout: 260,
+  shout: 220,
   stepMin: 40,
   stepMax: 250,
   stepInterval: 0.85,
@@ -145,7 +146,11 @@ export const SOUND = {
 
 export const INPUT = {
   stickRadius: 58,
+  aimStickRadius: 85,
+  aimResponse: 1.35,
+  minAimTurnScale: 0.35,
   deadzone: 0.12,
+  outerRingFire: false,
   outerTrigger: 0.90,
   triggerHysteresis: 0.15,
   quickTapMs: 220,
@@ -153,11 +158,17 @@ export const INPUT = {
   pointerIdleMs: 500,
 };
 
-export const CAMERA = { lead: 30, aimLead: 55, damping: 6, traumaDecay: 3.2, shakePixels: 20 };
+export const CAMERA = {
+  lead: 30, aimLead: 55, peekLead: 125,
+  compactWidth: 950, compactZoom: 0.72,
+  damping: 6, traumaDecay: 3.2, shakePixels: 20,
+};
 
 export const VISIBILITY = {
   clearRadius: 260,
-  shadowRadius: 440,
+  shadowRadius: 520,
+  peekCornerDistance: 48,
+  peekOffset: 18,
   peripheralRadius: 55,
   shadowRgb: '8, 8, 12',
   shadowOpacity: 0.88,

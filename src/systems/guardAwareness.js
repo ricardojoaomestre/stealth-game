@@ -15,6 +15,7 @@ export function setGuardTarget(guard, { x, y }, kind, refresh = false) {
 
 export function alertGuard(guard, point, kind, { redirect = false } = {}) {
   if (guard.state !== 'ALERT') {
+    guard.alertShout = { x: guard.x, y: guard.y };
     guard.alarmChecked = false;
     guard.response = null;
     guard.pace = 0;

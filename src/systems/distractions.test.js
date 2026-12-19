@@ -29,6 +29,7 @@ describe('distraction flight', () => {
   it.each([
     ['clamps a distant pointer in world coordinates', pointer(680, 0), { x: -180, y: 0 }, 280, 0],
     ['lands at a nearby pointer', pointer(35, 40), { x: -20, y: -65 }, 15, -25],
+    ['lands under the pointer at compact zoom', pointer(108, 36), { x: -50, y: -25, zoom: 0.72 }, 100, 25],
     ['uses the current facing angle when idle', facing, view, 0, 220],
     ['uses the right stick angle independently of facing', { kind: 'angle', angle: Math.PI }, view, -220, 0],
   ])('%s', (_, aim, camera, x, y) => {
@@ -114,7 +115,7 @@ describe('guard distraction', () => {
     const wall = { x: 70, y: -40, w: 20, h: 80 };
     const world = makeWorld({ player: makePlayer({ x: -1000 }), guards: [guard], walls: [wall] });
     emitSound(world, 130, 0, SOUND.coin, 'coin');
-    for (let i = 0; i < 540 && !guard.response?.scanTime; i++) {
+    for (let i = 0; i < 850 && !guard.response?.scanTime; i++) {
       updateGuards(world, STEP);
       expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
     }
@@ -127,7 +128,7 @@ describe('guard distraction', () => {
     expect(guard).toMatchObject({ x: 130, y: 0 });
     updateGuards(world, STEP);
     expect(guard.state).toBe('PATROL');
-    for (let i = 0; i < 480 && guard.patrol?.route; i++) {
+    for (let i = 0; i < 750 && guard.patrol?.route; i++) {
       updateGuards(world, STEP);
       expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
     }
@@ -139,21 +140,21 @@ describe('guard distraction', () => {
     const wall = { x: 100, y: -50, w: 20, h: 100 };
     const world = makeWorld({ guards: [guard], walls: [wall], player: makePlayer({ x: -1000 }) });
     emitSound(world, 97, 0, SOUND.coin, 'coin');
-    for (let i = 0; i < 240 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 360 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
     expect(guard.response.scanTime).toBeGreaterThan(0);
     expect(guard.x).toBeCloseTo(84, 0);
     expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
   });
 
-  it('allows a rear takedown while the guard is walking to the lure', () => {
+  it('does not let the player sneak up behind a guard investigating a lure', () => {
     const guard = makeGuard({ x: 100 });
     const world = makeWorld({ player: makePlayer({ x: 68 }), guards: [guard] });
     emitSound(world, 160, 0, SOUND.coin, 'coin');
-    updateGuards(world, 0.1);
-    expect(guard.x).toBeGreaterThan(100);
     updateCqcCandidate(world);
-    expect(world.cqcCandidate).toBe(guard);
-    expect(tryTakedown(world)).toBe(true);
+    expect(world.cqcCandidate).toBeNull();
+    expect(tryTakedown(world)).toBe(false);
+    updateGuards(world, STEP);
+    expect(guard).toMatchObject({ state: 'ALERT', target: { x: 68, y: 0, kind: 'player' } });
   });
 
   it('abandons the lure if the guard spots the player', () => {

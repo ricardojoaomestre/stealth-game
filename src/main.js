@@ -1,5 +1,5 @@
 import { AIM, CQC, GUARD, INPUT, LOOP } from './config.js';
-import { cameraView, updateCamera } from './core/camera.js';
+import { cameraView, resizeCamera, updateCamera } from './core/camera.js';
 import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
@@ -14,19 +14,38 @@ import {
 import {
   drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, startSabotage, updateSecurity,
 } from './systems/securitySystem.js';
-import { createVisibility, drawDarkness, drawPeripheralHalo, visibilityPath } from './systems/visibilitySystem.js';
+import { cornerPeek, createVisibility, drawDarkness, drawPeripheralHalo, visibilityPath } from './systems/visibilitySystem.js';
 import { createHud } from './ui/hud.js';
 
 const canvas = document.querySelector('#game');
+const shell = document.querySelector('#game-shell');
 const ctx = canvas.getContext('2d');
 const hud = createHud();
 const coinAudio = createCoinAudio();
 const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer, onThrowGesture: coinAudio.unlock });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const coarse = matchMedia('(pointer: coarse)');
+const coarsePortrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
 const viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
 const levels = createLevelManager(viewport);
 let world = levels.world;
 let view = cameraView(world.camera, motion.matches);
+let rotationRequired = false;
+let last = null;
+let accumulator = 0;
+
+function syncRotationPause() {
+  const portrait = window.innerHeight > window.innerWidth;
+  const paused = coarsePortrait.matches || (portrait && (coarse.matches || navigator.maxTouchPoints > 0));
+  if (paused !== rotationRequired) {
+    rotationRequired = paused;
+    document.documentElement.classList.toggle('rotation-required', paused);
+    shell.inert = paused;
+    input.reset();
+    last = null;
+    accumulator = 0;
+  }
+}
 
 function showLevel(focus = true) {
   world = levels.world;
@@ -36,6 +55,7 @@ function showLevel(focus = true) {
 }
 
 function resize() {
+  syncRotationPause();
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -43,8 +63,7 @@ function resize() {
   const pixelHeight = Math.round(height * dpr);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-  world.camera.x += (viewport.width - width) / 2;
-  world.camera.y += (viewport.height - height) / 2;
+  resizeCamera(world.camera, viewport, { width, height });
   Object.assign(viewport, { width, height });
   view = cameraView(world.camera, motion.matches);
 }
@@ -52,6 +71,8 @@ function resize() {
 resize();
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener('resize', resize);
+coarse.addEventListener('change', syncRotationPause);
+coarsePortrait.addEventListener('change', syncRotationPause);
 hud.bind(input.enqueue, {
   select(id) { if (levels.load(id)) showLevel(); },
   next() { if (levels.advance()) showLevel(); },
@@ -70,6 +91,9 @@ function tick(now, dt) {
         return;
       case 'triggerMode':
         input.toggleTrigger();
+        break;
+      case 'outerRingMode':
+        input.toggleOuterRing();
         break;
       case 'autoLock':
         world.player.autoLockEnabled = !world.player.autoLockEnabled;
@@ -112,7 +136,9 @@ function tick(now, dt) {
   updateGuards(world, dt);
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
-  updateCamera(world.camera, world.player, viewport, aiming && !world.player.lunge, dt);
+  const cameraAiming = aiming && !world.player.lunge;
+  const peek = cameraAiming ? cornerPeek(world.player, world.walls) : null;
+  updateCamera(world.camera, world.player, viewport, cameraAiming, dt, peek, world.walls);
   updateMission(world, dt, movement.tilt > 0);
   if (missionEnded(world.mission)) {
     levels.recordCompletion();
@@ -244,36 +270,38 @@ function drawPlayer(player, showCone) {
   ctx.restore();
 }
 
-function drawStick(stick, color, triggerRing) {
+function drawStick(stick, color, r, triggerRing = false) {
   if (stick.id === null) return;
-  const r = INPUT.stickRadius;
-  ring(stick.x, stick.y, r * 0.85, 'rgba(255,255,255,0.22)', 2);
+  ring(stick.x, stick.y, r, 'rgba(255,255,255,0.22)', 2);
   if (triggerRing) {
     const armed = stick.magnitude >= INPUT.outerTrigger;
     ctx.setLineDash([6, 4]);
     ring(stick.x, stick.y, r * INPUT.outerTrigger, armed ? '#ef4444' : 'rgba(239, 68, 68, 0.55)', armed ? 3.5 : 2);
     ctx.setLineDash([]);
   }
-  ring(stick.x + stick.dx * r * stick.tilt, stick.y + stick.dy * r * stick.tilt, 18, null, 0, color);
+  ring(stick.x + stick.dx * r * stick.magnitude, stick.y + stick.dy * r * stick.magnitude, 18, null, 0, color);
 }
 
 function render(now) {
   const { width, height } = viewport;
   if (!width || !height) return;
-  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, cqcCandidate } = world;
-  const { polygon, contains } = createVisibility(player, walls);
+  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, cqcCandidate, camera } = world;
+  const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
+  const { polygon, contains } = createVisibility(origin, walls);
   const sight = visibilityPath(polygon);
   const aiming = input.isAiming();
-  view = cameraView(world.camera, motion.matches);
+  view = cameraView(camera, motion.matches);
+  const worldViewport = { width: width / view.zoom, height: height / view.zoom };
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.fillStyle = '#0f0f12';
   ctx.fillRect(0, 0, width, height);
 
   ctx.save();
+  ctx.scale(view.zoom, view.zoom);
   ctx.translate(-view.x, -view.y);
   ctx.fillStyle = '#19191f';
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
-  drawGrid(view, viewport);
+  drawGrid(view, worldViewport);
   for (const wall of walls) {
     ctx.fillStyle = wall.opensAfter ? '#413324' : '#2c2c34';
     ctx.strokeStyle = wall.opensAfter ? '#c29a52' : '#626272';
@@ -320,30 +348,30 @@ function render(now) {
   if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view, contains);
   ctx.restore();
 
-  drawDarkness(ctx, sight, player, view, viewport);
+  drawDarkness(ctx, sight, origin, view, worldViewport);
   ctx.restore();
 
   drawMissionBearing(ctx, world, view, viewport, hud.height());
-  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', false);
-  drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', !input.quickTap);
-  hud.update(world, { aiming, quickTap: input.quickTap }, levels);
+  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius);
+  drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire);
+  hud.update(world, { aiming, quickTap: input.quickTap, outerRingFire: input.outerRingFire }, levels);
 }
 
-let last = null;
-let accumulator = 0;
 document.addEventListener('visibilitychange', () => {
   last = null;
   accumulator = 0;
 });
 
 function frame(now) {
-  if (last !== null) accumulator += Math.min((now - last) / 1000, LOOP.maxFrame);
+  syncRotationPause();
+  const dt = rotationRequired || last === null ? 0 : Math.min((now - last) / 1000, LOOP.maxFrame);
   last = now;
+  accumulator += dt;
   while (accumulator >= LOOP.step) {
     tick(now, LOOP.step);
     accumulator -= LOOP.step;
   }
-  render(now);
+  if (!rotationRequired) render(now);
   requestAnimationFrame(frame);
 }
 

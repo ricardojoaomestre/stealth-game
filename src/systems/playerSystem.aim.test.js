@@ -21,6 +21,24 @@ describe('manual aim and opt-in auto-lock', () => {
     expect(world.aimTarget).toBeNull();
   });
 
+  it('resolves a pointer against the zoomed world transform', () => {
+    const world = makeWorld({ player: makePlayer({ x: 100, y: 80 }) });
+    const camera = { x: 40, y: 30, zoom: 0.72 };
+    const aim = { kind: 'pointer', x: (140 - camera.x) * camera.zoom, y: (120 - camera.y) * camera.zoom };
+    expect(resolveAim(world, aim, camera).angle).toBeCloseTo(Math.PI / 4);
+  });
+
+  it('turns more gently for a small aim-stick deflection than for a full one', () => {
+    const gentle = makeWorld();
+    const full = makeWorld();
+    const aim = { kind: 'angle', angle: Math.PI / 2 };
+    step(gentle, { ...aim, strength: 0.3 }, idle, true);
+    step(full, { ...aim, strength: 1 }, idle, true);
+    expect(gentle.player.angle).toBeGreaterThan(0);
+    expect(gentle.player.angle).toBeLessThan(full.player.angle);
+    expect(gentle.player.focus).toBe(full.player.focus);
+  });
+
   it.each([neutral, pointer])('faces movement even with assist enabled when %o is not held', aim => {
     const world = makeWorld({ player: makePlayer({ autoLockEnabled: true }), guards: [makeGuard({ x: 100 })] });
     for (let i = 0; i < 120; i++) step(world, aim, north);

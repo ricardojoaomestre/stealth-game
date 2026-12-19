@@ -64,9 +64,46 @@ describe('playfield input', () => {
     dispatch(canvas, 'pointerup', touch);
     input.enqueue('throwCoin', { usePointer: false });
     expect(input.drainActions()).toEqual([
-      { type: 'throwCoin', aim: { kind: 'angle', angle: Math.PI / 2 } },
+      { type: 'throwCoin', aim: { kind: 'angle', angle: Math.PI / 2, strength: expect.any(Number) } },
       { type: 'throwCoin', aim: { kind: 'auto' } },
     ]);
+  });
+
+  it('curves the 85px aim stick and only fires via the pill by default, even at full extension', () => {
+    const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };
+    dispatch(canvas, 'pointerdown', touch);
+    dispatch(canvas, 'pointermove', { ...touch, clientX: 312.5 });
+    expect(input.sticks.aim.magnitude).toBe(0.5);
+    expect(input.getAim(now)).toEqual({ kind: 'angle', angle: 0, strength: Math.pow((0.5 - 0.12) / 0.88, 1.35) });
+    dispatch(canvas, 'pointermove', { ...touch, clientY: 285 });
+    expect(input.drainActions()).toEqual([]);
+    input.enqueue('fire', { usePointer: false });
+    dispatch(canvas, 'pointerup', { ...touch, clientY: 285 });
+    expect(input.drainActions()).toEqual([
+      { type: 'fire', aim: { kind: 'angle', angle: Math.PI / 2, strength: 1 }, aiming: true },
+    ]);
+    dispatch(canvas, 'pointerdown', touch);
+    dispatch(canvas, 'pointerup', touch);
+    expect(input.drainActions()).toEqual([]);
+  });
+
+  it('supports opt-in outer-ring firing with hysteresis and no shot on release or cancellation', () => {
+    const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };
+    const drag = clientY => dispatch(canvas, 'pointermove', { ...touch, clientY });
+    input.toggleOuterRing();
+    dispatch(canvas, 'pointerdown', touch);
+    drag(270);
+    expect(input.drainActions()).toEqual([]);
+    drag(285);
+    drag(270);
+    drag(285);
+    expect(input.drainActions()).toHaveLength(1);
+    drag(260);
+    drag(285);
+    expect(input.drainActions()).toHaveLength(1);
+    dispatch(canvas, 'pointercancel', touch);
+    expect(input.drainActions()).toEqual([]);
+    expect(input.isAiming()).toBe(false);
   });
 
   it('records whether aim was held when firing, including releases before the next tick', () => {

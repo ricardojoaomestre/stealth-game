@@ -1,4 +1,5 @@
 import { DISTRACTION, SOUND } from '../config.js';
+import { screenToWorld } from '../core/camera.js';
 import { segmentCircleTime, TAU } from '../core/math.js';
 import { emitSound } from './acoustics.js';
 
@@ -10,8 +11,9 @@ function launch(player, aim, view) {
   const { radius, facingDistance, maxDistance, flightTime } = DISTRACTION;
   let dx, dy;
   if (aim.kind === 'pointer') {
-    dx = aim.x + view.x - x;
-    dy = aim.y + view.y - y;
+    const point = screenToWorld(aim, view);
+    dx = point.x - x;
+    dy = point.y - y;
     const scale = maxDistance / Math.max(maxDistance, Math.hypot(dx, dy));
     dx *= scale;
     dy *= scale;

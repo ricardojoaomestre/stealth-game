@@ -1,3 +1,4 @@
+import { worldToScreen } from '../core/camera.js';
 import { hasLineOfSight, TAU } from '../core/math.js';
 import { hasAlertSight } from './guardAwareness.js';
 
@@ -131,8 +132,7 @@ export function drawMissionBearing(ctx, world, view, { width, height }, hudHeigh
   const extracting = mission.phase === 'EXTRACT';
   const target = extracting ? mission.extraction : currentObjective(world);
   if (!target) return;
-  const tx = target.x - view.x;
-  const ty = target.y - view.y;
+  const { x: tx, y: ty } = worldToScreen(target, view);
   if (tx >= 0 && tx <= width && ty >= 0 && ty <= height) return;
 
   const angle = Math.atan2(target.y - player.y, target.x - player.x);

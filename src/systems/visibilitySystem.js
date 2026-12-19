@@ -1,4 +1,4 @@
-import { VISIBILITY } from '../config.js';
+import { AIM, VISIBILITY } from '../config.js';
 import { clamp, hasLineOfSight, segmentAabbTime, TAU } from '../core/math.js';
 
 const PERIMETER_RAYS = 180;
@@ -7,6 +7,20 @@ const { clearRadius, shadowRadius, peripheralRadius, shadowRgb, shadowOpacity } 
 // Keep the chords between perimeter samples outside the circular lighting cutoff.
 const rayLength = shadowRadius / Math.cos(Math.PI / PERIMETER_RAYS) + 1e-3;
 const shadow = alpha => `rgba(${shadowRgb}, ${alpha})`;
+
+export function cornerPeek(player, walls) {
+  const { x, y, angle, speed } = player;
+  if (speed >= AIM.stationarySpeed) return null;
+  const { peekCornerDistance: reach, peekOffset } = VISIBILITY;
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const nearCorner = walls.some(wall =>
+    [wall.x, wall.x + wall.w].some(cx => [wall.y, wall.y + wall.h].some(cy =>
+      Math.hypot(cx - x, cy - y) < reach && (cx - x) * dx + (cy - y) * dy >= -CORNER_EPSILON &&
+      !walls.some(other => other !== wall && cx >= other.x && cx <= other.x + other.w &&
+        cy >= other.y && cy <= other.y + other.h))));
+  if (!nearCorner || !hasLineOfSight(x, y, x + dx * reach, y + dy * reach, walls)) return null;
+  return { x: dx * peekOffset, y: dy * peekOffset };
+}
 
 export function createVisibility({ x, y }, walls) {
   const nearby = walls.filter(wall => {
@@ -63,8 +77,7 @@ export function visibilityPath(polygon) {
 }
 
 // Draw with the same world transform as the game, including camera shake and device scaling.
-export function drawDarkness(ctx, path, player, view, { width, height }) {
-  const { x, y } = player;
+export function drawDarkness(ctx, path, { x, y }, view, { width, height }) {
   const outside = new Path2D(path);
   outside.rect(view.x, view.y, width, height);
   ctx.fillStyle = shadow(shadowOpacity);
