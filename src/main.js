@@ -3,10 +3,10 @@ import { cameraView, updateCamera } from './core/camera.js';
 import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
-import { createScenario } from './entities/level.js';
 import { createCoinAudio, updateRipples } from './systems/acoustics.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
+import { createLevelManager } from './systems/levelManager.js';
 import { drawMission, drawMissionBearing, missionEnded, updateMission } from './systems/missionSystem.js';
 import {
   fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
@@ -23,8 +23,16 @@ const coinAudio = createCoinAudio();
 const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer, onThrowGesture: coinAudio.unlock });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
-let world = createScenario(viewport);
+const levels = createLevelManager(viewport);
+let world = levels.world;
 let view = cameraView(world.camera, motion.matches);
+
+function showLevel(focus = true) {
+  world = levels.world;
+  view = cameraView(world.camera, motion.matches);
+  input.reset();
+  hud.showLevel(levels, focus);
+}
 
 function resize() {
   const { width, height } = canvas.getBoundingClientRect();
@@ -43,16 +51,21 @@ function resize() {
 resize();
 new ResizeObserver(resize).observe(canvas);
 window.addEventListener('resize', resize);
-hud.bind(input.enqueue);
+hud.bind(input.enqueue, {
+  select(id) { if (levels.load(id)) showLevel(); },
+  next() { if (levels.advance()) showLevel(); },
+  replay() { levels.replay(); showLevel(); },
+  sandbox(enabled) { levels.setSandbox(enabled); hud.updateSelector(levels); },
+});
+showLevel(false);
 
 function tick(now, dt) {
   for (const action of input.drainActions()) {
     if (missionEnded(world.mission) && action.type !== 'reset') continue;
     switch (action.type) {
       case 'reset':
-        world = createScenario(viewport, { suppressed: world.player.suppressed });
-        view = cameraView(world.camera, motion.matches);
-        input.reset();
+        levels.replay();
+        showLevel();
         return;
       case 'triggerMode':
         input.toggleTrigger();
@@ -96,7 +109,11 @@ function tick(now, dt) {
   updateCqcCandidate(world);
   updateCamera(world.camera, world.player, viewport, aiming && !world.player.lunge, dt);
   updateMission(world, dt, movement.tilt > 0);
-  if (missionEnded(world.mission)) input.reset();
+  if (missionEnded(world.mission)) {
+    levels.recordCompletion();
+    hud.updateSelector(levels);
+    input.reset();
+  }
 }
 
 function ring(x, y, radius, stroke, weight = 1, fill) {
@@ -237,6 +254,7 @@ function drawStick(stick, color, triggerRing) {
 
 function render(now) {
   const { width, height } = viewport;
+  if (!width || !height) return;
   const { player, guards, walls, bounds, bodies, mission, ripples, bullets, cqcCandidate } = world;
   view = cameraView(world.camera, motion.matches);
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
@@ -249,10 +267,9 @@ function render(now) {
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   drawGrid(view, viewport);
   drawSecurityCones(ctx, world);
-  const guardArc = guardVisionHalfArc(world);
   for (const guard of guards) {
     if (guard.stun === 0 && player.lunge?.guard !== guard) {
-      drawVisionCone(ctx, guard, walls, GUARD.visionRange, guardArc, guardConeColor(guard));
+      drawVisionCone(ctx, guard, walls, guard.visionRange, guardVisionHalfArc(world, guard), guardConeColor(guard));
     }
     if (canTakedown(guard) && player.lunge?.guard !== guard) {
       const active = guard === cqcCandidate;
@@ -266,8 +283,8 @@ function render(now) {
   }
   ctx.globalAlpha = 1;
   for (const wall of walls) {
-    ctx.fillStyle = '#2c2c34';
-    ctx.strokeStyle = '#626272';
+    ctx.fillStyle = wall.opensAfter ? '#413324' : '#2c2c34';
+    ctx.strokeStyle = wall.opensAfter ? '#c29a52' : '#626272';
     ctx.lineWidth = 2;
     ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
@@ -287,10 +304,10 @@ function render(now) {
   if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view);
   ctx.restore();
 
-  drawMissionBearing(ctx, world, view, viewport);
+  drawMissionBearing(ctx, world, view, viewport, hud.height());
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', false);
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', !input.quickTap);
-  hud.update(world, { aiming: input.isAiming(), quickTap: input.quickTap });
+  hud.update(world, { aiming: input.isAiming(), quickTap: input.quickTap }, levels);
 }
 
 let last = null;

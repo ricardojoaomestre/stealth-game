@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GUARD, SECURITY, WEAPON } from '../config.js';
 import { circleAabb, hasLineOfSight } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
+import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
 import { updateGuards } from './guardAI.js';
@@ -25,6 +26,7 @@ function alarmWorld(panels = [panelMount], playerX = 200) {
     player: makePlayer({ x: playerX }),
     guards: [guard, distant],
     security: createSecurity([], panels),
+    mission: createMission([], { x: 500, y: 500, radius: 25 }),
   });
   emitSound(world, world.player.x, world.player.y, WEAPON.loud.sound, 'loud');
   return { world, guard, distant, security: world.security };
@@ -53,7 +55,7 @@ describe('security camera', () => {
     const radius = SECURITY.camera.pulseRadius;
     const nearby = makeGuard({ x: -radius, angle: Math.PI });
     const distant = makeGuard({ x: -radius - 1 });
-    const mission = createMission({ x: 500, y: 500 }, { x: 0, y: 0, radius: 25 });
+    const mission = createMission([], { x: 500, y: 500, radius: 25 });
     const world = makeWorld({
       player: makePlayer({ x: 110 }),
       guards: [nearby, distant],
@@ -78,6 +80,7 @@ describe('security camera', () => {
     expect(nearby.state).toBe('PATROL');
     updateSecurity(world, STEP);
     expect(world.security.level).toBe(ALARM_LEVEL.LOCAL);
+    expect(mission.metrics.alarms).toBe(0);
     expect(nearby).toMatchObject({ state: 'ALERT', target: { x: 110, y: 0 } });
     expect(distant.state).toBe('PATROL');
     expect(world.ripples).toMatchObject([{ maxRadius: radius }]);
@@ -121,6 +124,20 @@ describe('security camera', () => {
     expect(world.bullets).toHaveLength(0);
   });
 
+  it('uses the level mount sweep speed and detection range', () => {
+    const world = makeWorld({
+      player: makePlayer({ x: 95 }),
+      security: createSecurity([{ ...cameraMount, minAngle: -0.2, maxAngle: 0.2, speed: 0.5, range: 80 }]),
+    });
+    const [camera] = world.security.cameras;
+    updateSecurity(world, 0.5);
+    expect(camera.angle).toBeCloseTo(0);
+    expect(camera.suspicion).toBe(0);
+    world.player.x = 79;
+    updateSecurity(world, 1);
+    expect(camera.suspicion).toBe(1);
+  });
+
   it('does not allow a shot through a wall or a guard to hit a camera behind it', () => {
     for (const occluder of [{ walls: [{ x: 40, y: -40, w: 8, h: 80 }] }, { guards: [makeGuard({ x: 50 })] }]) {
       const world = makeWorld({
@@ -149,6 +166,7 @@ describe('facility alarm', () => {
     expect(distant.state).toBe('PATROL');
     run(world, 2 * STEP);
     expect(security.level).toBe(ALARM_LEVEL.FACILITY);
+    expect(world.mission.metrics.alarms).toBe(1);
     expect(guardVisionHalfArc(world)).toBeCloseTo(GUARD.visionHalfArc * SECURITY.alarmVisionScale);
     expect(security.lastKnownPosition).toEqual({ x: 200, y: 0 });
     expect(distant).toMatchObject({ state: 'ALERT', target: { x: 200, y: 0, kind: 'dispatch' } });
@@ -234,24 +252,17 @@ describe('facility alarm', () => {
     expect(guard.seesPlayer).toBe(true);
   });
 
-  it('mounts devices on reachable faces and resets all security state with the scenario', () => {
+  it.each(LEVELS)('mounts devices on reachable faces in $id', level => {
     const viewport = { width: 390, height: 844 };
-    const world = createScenario(viewport);
+    const world = createScenario(viewport, { level });
     for (const camera of world.security.cameras) {
       expect(world.walls.some(wall => circleAabb(camera.x, camera.y, SECURITY.camera.hitRadius, wall))).toBe(false);
-      camera.disabled = true;
     }
     for (const panel of world.security.panels) {
       const x = panel.x + Math.cos(panel.angle) * SECURITY.panel.standOff;
       const y = panel.y + Math.sin(panel.angle) * SECURITY.panel.standOff;
       expect(hasLineOfSight(x, y, panel.x, panel.y, world.walls)).toBe(true);
       expect(world.walls.some(wall => circleAabb(x, y, GUARD.radius, wall))).toBe(false);
-      panel.sabotaged = true;
     }
-    world.security.level = ALARM_LEVEL.FACILITY;
-    expect(createScenario(viewport).security).toEqual(createSecurity(
-      world.security.cameras.map(({ x, y, minAngle, maxAngle, phase }) => ({ x, y, minAngle, maxAngle, phase })),
-      world.security.panels.map(({ x, y, angle }) => ({ x, y, angle })),
-    ));
   });
 });

@@ -7,17 +7,18 @@ import { guardRoute } from './guardNavigation.js';
 
 export const ALARM_LEVEL = { QUIET: 0, LOCAL: 1, FACILITY: 2 };
 const { camera: cameraConfig, panel: panelConfig } = SECURITY;
+const wallFacing = { east: 0, south: Math.PI / 2, west: Math.PI, north: -Math.PI / 2 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const sweepAngle = ({ minAngle, maxAngle, phase }) =>
   minAngle + (maxAngle - minAngle) * (1 - Math.cos(TAU * phase)) / 2;
 
 export function createSecurity(cameras = [], panels = []) {
   return {
-    cameras: cameras.map(({ phase = 0, ...mount }) => {
-      const camera = { ...mount, phase, suspicion: 0, latched: false, disabled: false, sparks: 0 };
+    cameras: cameras.map(({ phase = 0, speed = 1 / cameraConfig.sweepPeriod, range = cameraConfig.range, ...mount }) => {
+      const camera = { ...mount, phase, speed, range, suspicion: 0, latched: false, disabled: false, sparks: 0 };
       return { ...camera, angle: sweepAngle(camera) };
     }),
-    panels: panels.map(panel => ({ ...panel, sabotaged: false })),
+    panels: panels.map(panel => ({ ...panel, angle: wallFacing[panel.wallSide] ?? panel.angle, sabotaged: false })),
     level: ALARM_LEVEL.QUIET,
     lastKnownPosition: null,
     sabotage: null,
@@ -25,7 +26,8 @@ export function createSecurity(cameras = [], panels = []) {
 }
 
 export const facilityAlarmActive = ({ security }) => security?.level === ALARM_LEVEL.FACILITY;
-export const guardVisionHalfArc = world => GUARD.visionHalfArc * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
+export const guardVisionHalfArc = (world, guard) =>
+  (guard?.visionHalfAngle ?? GUARD.visionHalfArc) * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
 export const canUseAlarm = (world, panel) => !panel.sabotaged && !facilityAlarmActive(world);
 
 function dispatch(guard, point) {
@@ -48,9 +50,9 @@ function updateCamera(world, camera, dt) {
     camera.sparks = Math.max(0, camera.sparks - dt);
     return;
   }
-  camera.phase = (camera.phase + dt / cameraConfig.sweepPeriod) % 1;
+  camera.phase = (camera.phase + dt * camera.speed) % 1;
   camera.angle = sweepAngle(camera);
-  const seesPlayer = visionSample(camera, world.player, world.walls, cameraConfig.range, cameraConfig.halfArc);
+  const seesPlayer = visionSample(camera, world.player, world.walls, camera.range, cameraConfig.halfArc);
   if (!seesPlayer) {
     camera.suspicion = Math.max(0, camera.suspicion - cameraConfig.suspicionDecay * dt);
     if (camera.suspicion <= 1e-9) camera.latched = false;
@@ -101,8 +103,9 @@ export function findAlarmRun(world, guard) {
 
 export function triggerFacilityAlarm(world, guard) {
   if (!canUseAlarm(world, guard.alarmRun.panel)) return;
-  const { security } = world;
+  const { security, mission } = world;
   security.level = ALARM_LEVEL.FACILITY;
+  if (mission) mission.metrics.alarms++;
   const point = security.lastKnownPosition ?? guard.target;
   for (const responder of world.guards) {
     responder.alarmRun = null;
@@ -156,7 +159,7 @@ export function drawSecurityCones(ctx, { security, walls }) {
   for (const camera of security.cameras) {
     if (camera.disabled) continue;
     const color = camera.suspicion >= 1 ? '#fb71853b' : camera.suspicion > 0 ? '#fbbf2433' : '#22d3ee24';
-    drawVisionCone(ctx, camera, walls, cameraConfig.range, cameraConfig.halfArc, color);
+    drawVisionCone(ctx, camera, walls, camera.range, cameraConfig.halfArc, color);
   }
 }
 

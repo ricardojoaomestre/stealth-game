@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GUARD, SOUND, WEAPON } from '../config.js';
 import { circleAabb } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
+import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
 import { updateGuards } from './guardAI.js';
@@ -27,12 +28,12 @@ describe('guard patrols', () => {
     expect(guard.y).toBeGreaterThan(0);
   });
 
-  it('visits every authored waypoint without touching walls', () => {
-    const world = createScenario({ width: 800, height: 600 });
+  it.each(LEVELS)('visits every authored waypoint in $id without touching walls', level => {
+    const world = createScenario({ width: 800, height: 600 }, { level });
     world.player = hiddenPlayer();
     const visited = world.guards.map(() => new Set());
     const collisions = [];
-    for (let i = 0; i < 18 / STEP; i++) {
+    for (let i = 0; i < 24 / STEP; i++) {
       updateGuards(world, STEP);
       world.guards.forEach((guard, index) => {
         guard.waypoints.forEach((point, waypoint) => {

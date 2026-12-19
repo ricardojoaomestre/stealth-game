@@ -1,32 +1,49 @@
 import { hasLineOfSight, TAU } from '../core/math.js';
 import { hasAlertSight } from './guardAwareness.js';
 
-const INTEL_RADIUS = 40;
-const HOLD_SECONDS = 1.5;
+const OBJECTIVE_RADIUS = 40;
 const SETTLED_SPEED = 15;
 const CAPTURE_SECONDS = 2;
 const EPSILON = 1e-9;
 
-export function createMission(intel, extraction) {
+export function createMission(objectives, extraction) {
   return {
-    phase: 'INTEL',
-    intel: { ...intel, radius: INTEL_RADIUS },
+    phase: objectives.length ? 'OBJECTIVES' : 'EXTRACT',
+    objectives: objectives.map(({ requires = [], ...spec }) => ({
+      ...spec, requires: [...requires], radius: OBJECTIVE_RADIUS, progress: 0, completed: false,
+    })),
+    completed: new Set(),
     extraction: { ...extraction },
-    holdTime: 0,
     exposure: 0,
     elapsed: 0,
-    metrics: { detections: 0, kills: 0, shotsFired: 0, takedowns: 0 },
+    metrics: { detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 },
   };
 }
 
 export const missionEnded = mission => mission.phase === 'COMPLETE' || mission.phase === 'COMPROMISED';
 
-export function stealthRating({ detections, kills }) {
-  return detections > 0 ? 'OPERATIVE' : kills > 0 ? 'SHADOW' : 'GHOST';
+export function stealthRating({ detections, kills, alarms }) {
+  return detections > 0 || alarms > 0 ? 'OPERATIVE' : kills > 0 ? 'SHADOW' : 'GHOST';
 }
 
+const isAvailable = (mission, objective) =>
+  !objective.completed && objective.requires.every(id => mission.completed.has(id));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const objectiveColor = objective => objective.type === 'SABOTAGE' ? '#fde68a' : '#7dd3fc';
+
+function nearestObjective(mission, player, accepts = () => true) {
+  let nearest = null;
+  for (const objective of mission.objectives) {
+    if (isAvailable(mission, objective) && accepts(objective) &&
+        (!nearest || distance(player, objective) < distance(player, nearest))) nearest = objective;
+  }
+  return nearest;
+}
+
+export const currentObjective = ({ mission, player }) => nearestObjective(mission, player);
+
 function isInside(player, point, walls) {
-  return Math.hypot(player.x - point.x, player.y - point.y) <= point.radius &&
+  return distance(player, point) <= point.radius &&
     hasLineOfSight(player.x, player.y, point.x, point.y, walls);
 }
 
@@ -40,12 +57,23 @@ export function updateMission({ mission, player, guards, walls }, dt, moving = f
     return;
   }
 
-  if (mission.phase === 'INTEL') {
-    const holding = !moving && !player.lunge && player.speed <= SETTLED_SPEED && isInside(player, mission.intel, walls);
-    mission.holdTime = holding ? mission.holdTime + dt : 0;
-    if (mission.holdTime >= HOLD_SECONDS - EPSILON) {
-      mission.holdTime = HOLD_SECONDS;
-      mission.phase = 'EXTRACT';
+  if (mission.phase === 'OBJECTIVES') {
+    const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
+    const target = settled && nearestObjective(mission, player, point => isInside(player, point, walls));
+    for (const objective of mission.objectives) {
+      if (!objective.completed && objective !== target) objective.progress = 0;
+    }
+    if (target) {
+      target.progress += dt;
+      if (target.progress >= target.holdTime - EPSILON) {
+        target.progress = target.holdTime;
+        target.completed = true;
+        mission.completed.add(target.id);
+        for (let i = walls.length - 1; i >= 0; i--) {
+          if (walls[i].opensAfter === target.id) walls.splice(i, 1);
+        }
+        if (mission.completed.size === mission.objectives.length) mission.phase = 'EXTRACT';
+      }
     }
   } else if (isInside(player, mission.extraction, walls)) {
     mission.phase = 'COMPLETE';
@@ -77,8 +105,8 @@ function drawMarker(ctx, { x, y, radius }, label, color, progress) {
 }
 
 export function drawMission(ctx, mission, reducedMotion) {
-  const { phase, intel, extraction, holdTime, elapsed } = mission;
-  const unlocked = holdTime >= HOLD_SECONDS;
+  const { phase, objectives, completed, extraction, elapsed } = mission;
+  const unlocked = completed.size === objectives.length;
   ctx.save();
   drawMarker(ctx, extraction, unlocked ? 'EXTRACT' : 'LOCKED', unlocked ? '#86efac' : '#a1a1aa', 0);
   if (phase === 'EXTRACT' && !reducedMotion) {
@@ -89,16 +117,20 @@ export function drawMission(ctx, mission, reducedMotion) {
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  if (!unlocked) {
-    drawMarker(ctx, intel, 'INTEL', '#7dd3fc', holdTime / HOLD_SECONDS);
+  for (const objective of objectives) {
+    if (!isAvailable(mission, objective)) continue;
+    drawMarker(ctx, objective, objective.type === 'SABOTAGE' ? 'HACK' : 'INTEL',
+      objectiveColor(objective), objective.progress / objective.holdTime);
   }
   ctx.restore();
 }
 
-export function drawMissionBearing(ctx, { mission, player }, view, { width, height }) {
+export function drawMissionBearing(ctx, world, view, { width, height }, hudHeight) {
+  const { mission, player } = world;
   if (missionEnded(mission)) return;
   const extracting = mission.phase === 'EXTRACT';
-  const target = extracting ? mission.extraction : mission.intel;
+  const target = extracting ? mission.extraction : currentObjective(world);
+  if (!target) return;
   const tx = target.x - view.x;
   const ty = target.y - view.y;
   if (tx >= 0 && tx <= width && ty >= 0 && ty <= height) return;
@@ -107,12 +139,13 @@ export function drawMissionBearing(ctx, { mission, player }, view, { width, heig
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const horizontal = Math.max(0, width / 2 - 30);
-  const top = Math.min(115, height / 3);
-  const vertical = Math.max(0, (height - top - 48) / 2);
+  const top = hudHeight + 10;
+  const vertical = (height / 2 - 10 - top) / 2;
+  if (vertical < 0) return;
   const offset = Math.min(horizontal / Math.max(Math.abs(dx), EPSILON), vertical / Math.max(Math.abs(dy), EPSILON));
   ctx.save();
   ctx.translate(width / 2 + dx * offset, top + vertical + dy * offset);
-  ctx.fillStyle = extracting ? '#86efac' : '#7dd3fc';
+  ctx.fillStyle = extracting ? '#86efac' : objectiveColor(target);
   ctx.rotate(angle);
   ctx.beginPath();
   ctx.moveTo(9, 0);

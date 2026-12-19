@@ -7,7 +7,6 @@
   --top: max(var(--gutter), env(safe-area-inset-top));
   --left: max(var(--gutter), env(safe-area-inset-left));
   --right: max(var(--gutter), env(safe-area-inset-right));
-  --hud-height: 74px;
 }
 
 * { box-sizing: border-box; }
@@ -38,17 +37,33 @@ body {
   cursor: crosshair;
 }
 
-.hud {
+.hud-area {
   position: absolute;
   top: var(--top);
   right: var(--right);
+  bottom: 50%;
   left: var(--left);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.hud {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas: "status actions menu" "objective objective objective";
   align-items: center;
   gap: 6px;
   pointer-events: none;
+}
+
+.hud-overlays {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .status, .actions {
@@ -61,7 +76,7 @@ body {
 .status { grid-area: status; flex-wrap: wrap; min-width: 0; }
 .actions { grid-area: actions; justify-content: center; flex-wrap: wrap; }
 #menu-toggle { grid-area: menu; justify-self: end; }
-#mission-status { grid-area: objective; justify-self: start; margin: 0; }
+#mission-status { grid-area: objective; justify-self: start; margin: 0; white-space: normal; }
 
 .badge, .pill, .settings button {
   border: 1px solid #52525b;
@@ -96,7 +111,7 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
-button:focus-visible, canvas:focus-visible {
+button:focus-visible, canvas:focus-visible, select:focus-visible, input:focus-visible {
   outline: 2px solid #7dd3fc;
   outline-offset: -3px;
 }
@@ -114,42 +129,82 @@ button:focus-visible, canvas:focus-visible {
 #btn-coin:not(:disabled) { border-color: #b89a50; color: #fde68a; }
 .pill:disabled { opacity: 0.5; cursor: default; }
 
-#controls-drawer {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: min(340px, 100%);
-  max-height: max(0px, calc(50vh - var(--top) - var(--hud-height) - 6px));
-  max-height: max(0px, calc(50dvh - var(--top) - var(--hud-height) - 6px));
-  overflow: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  pointer-events: auto;
-  padding: 12px;
+#mission-intro, #controls-drawer {
+  grid-area: 1 / 1;
+  align-self: start;
+  max-height: 100%;
   border: 1px solid #52525b;
   border-radius: 10px;
   background: #141418;
 }
 
+#mission-intro {
+  justify-self: center;
+  width: min(475px, 100%);
+  overflow: hidden;
+  padding: 8px 14px;
+  text-align: center;
+  border-color: #3f6277;
+  background: #131b23f2;
+  animation: mission-intro 3s ease-in both;
+}
+#intro-code { margin: 0; color: #bae6fd; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; }
+#intro-briefing { margin: 3px 0 0; font-size: 12px; }
+@keyframes mission-intro {
+  0%, 74% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mission-intro { animation: none; }
+}
+
+#controls-drawer {
+  justify-self: end;
+  z-index: 1;
+  width: min(340px, 100%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
+  padding: 12px;
+}
+
 #controls-drawer h1 { margin: 0 0 8px; font-size: 15px; }
 #controls-drawer p { margin: 0 0 9px; font-size: 12px; color: #d4d4d8; }
+.mission-picker { display: grid; gap: 5px; margin-bottom: 12px; font-weight: 700; }
+#mission-select {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #52525b;
+  border-radius: 6px;
+  background: #18181b;
+  color: inherit;
+  font: inherit;
+  padding-inline: 8px;
+}
+.sandbox-option { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; }
 .settings { display: grid; gap: 5px; }
 .settings button { padding: 0 10px; min-height: 40px; border-radius: 6px; text-align: left; }
 .settings button[aria-pressed="true"] { border-color: #4ade80; }
 
 #mission-summary {
-  width: min(340px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
+  position: fixed;
+  inset: var(--top) 0 auto;
+  margin: 0 auto;
+  width: min(410px, calc(100% - 24px));
+  max-height: max(0px, calc(50vh - var(--top)));
+  max-height: max(0px, calc(50dvh - var(--top)));
   overflow: auto;
-  padding: 22px;
+  overscroll-behavior: contain;
+  padding: 12px;
   border: 1px solid #52525b;
   border-radius: 14px;
   background: #18181b;
   color: inherit;
 }
 
-#mission-summary::backdrop { background: #09090bd9; }
-#mission-summary h2 { margin: 3px 0 16px; font-size: 24px; }
+#mission-summary::backdrop { background: transparent; }
+#mission-summary h2 { margin: 3px 0 8px; font-size: 20px; }
 .summary-label {
   margin: 0;
   color: #a1a1aa;
@@ -158,20 +213,22 @@ button:focus-visible, canvas:focus-visible {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-#mission-summary dl { margin: 0 0 16px; }
+#mission-summary dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 0 0 8px; }
 #mission-summary dl div {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 3px 0;
   border-bottom: 1px solid #3f3f46;
 }
 #mission-summary dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; }
 #summary-rating { color: #86efac; }
-#btn-play-again { width: 100%; background: #183527; border-color: #4ade80; }
+.summary-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.summary-actions .pill { flex: 1; }
+#btn-next-mission:not(:disabled) { background: #183527; border-color: #4ade80; }
 
 @media (max-width: 800px) {
-  :root { --hud-height: 150px; }
   .hud { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status menu" "actions actions" "objective objective"; }
 }
 

@@ -190,11 +190,12 @@ export function updateGuards(world, dt) {
     }
 
     guard.sweepTime += dt;
-    const halfArc = guardVisionHalfArc(world);
-    const vision = visionSample(guard, player, walls, GUARD.visionRange, halfArc);
+    const halfArc = guardVisionHalfArc(world, guard);
+    const range = guard.visionRange ?? GUARD.visionRange;
+    const vision = visionSample(guard, player, walls, range, halfArc);
     guard.seesPlayer = !!vision;
     if (vision) {
-      const depth = clamp((vision.distance - GUARD.closeVisionRange) / (GUARD.visionRange - GUARD.closeVisionRange), 0, 1);
+      const depth = clamp((vision.distance - GUARD.closeVisionRange) / Math.max(1, range - GUARD.closeVisionRange), 0, 1);
       const difficulty = Math.max(depth, vision.offset / halfArc);
       const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
       if (guard.state !== 'ALERT') addSuspicion(guard, player, 'player', dt / exposureTime);

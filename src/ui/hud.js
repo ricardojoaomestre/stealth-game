@@ -1,6 +1,6 @@
 import { MOVEMENT, SECURITY } from '../config.js';
 import { hasAlertSight } from '../systems/guardAwareness.js';
-import { missionEnded, stealthRating } from '../systems/missionSystem.js';
+import { currentObjective, missionEnded, stealthRating } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
 import { facilityAlarmActive, sabotageCandidate } from '../systems/securitySystem.js';
 
@@ -28,16 +28,25 @@ export function createHud(root = document) {
   const trigger = byId('btn-trigger');
   const suppressor = byId('btn-suppressor');
   const menu = byId('menu-toggle');
+  const header = byId('game-hud');
   const drawer = byId('controls-drawer');
+  const select = byId('mission-select');
+  const sandbox = byId('sandbox-unlock');
+  const intro = byId('mission-intro');
   const objective = byId('mission-status');
   const summary = byId('mission-summary');
+  const next = byId('btn-next-mission');
   const title = byId('summary-title');
   const rating = byId('summary-rating');
   const shots = byId('summary-shots');
   const takedowns = byId('summary-takedowns');
   const time = byId('summary-time');
+  const alarms = byId('summary-alarms');
+  let introTimer;
+  let choosingAfterMission = false;
 
   function showDrawer(open) {
+    if (!open) choosingAfterMission = false;
     drawer.hidden = !open;
     menu.setAttribute('aria-expanded', String(open));
   }
@@ -50,30 +59,73 @@ export function createHud(root = document) {
     menu.focus();
   });
 
-  function updateSummary(mission) {
-    if (!missionEnded(mission)) {
-      if (summary.open) {
-        summary.close();
-        byId('game').focus({ preventScroll: true });
-      }
-      return;
-    }
-    if (summary.open) return;
+  function updateSelector(levels) {
+    const options = levels.options().map(({ id, codeName, unlocked, completed, bestRating }) => {
+      const option = select.ownerDocument.createElement('option');
+      option.value = id;
+      option.disabled = !unlocked;
+      const suffix = completed ? ` · ${bestRating ?? 'Complete'}` : !unlocked ? ' · Locked' : '';
+      option.textContent = codeName + suffix;
+      return option;
+    });
+    select.replaceChildren(...options);
+    select.value = levels.current.id;
+    sandbox.checked = levels.sandbox;
+  }
+
+  function hideIntro() {
+    clearTimeout(introTimer);
+    intro.hidden = true;
+  }
+
+  function updateSummary(mission, levels) {
+    if (!missionEnded(mission) || summary.open || choosingAfterMission) return;
+    hideIntro();
     showDrawer(false);
+    byId('summary-mission').textContent = levels.current.codeName;
     title.textContent = mission.phase === 'COMPLETE' ? 'Mission complete' : 'Mission compromised';
     rating.textContent = stealthRating(mission.metrics);
     shots.textContent = String(mission.metrics.shotsFired);
     takedowns.textContent = String(mission.metrics.takedowns);
-    time.textContent = formatElapsed(mission.elapsed);
+    alarms.textContent = String(mission.metrics.alarms);
+    time.textContent = `${formatElapsed(mission.elapsed)} / ${formatElapsed(levels.current.parTime)} par`;
+    next.hidden = !levels.next;
+    next.disabled = mission.phase !== 'COMPLETE';
     summary.showModal();
   }
 
   return {
     closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
-    bind(enqueue) {
+    height: () => header.getBoundingClientRect().bottom,
+    updateSelector,
+    showLevel(levels, focus) {
+      if (summary.open) summary.close();
+      showDrawer(false);
+      updateSelector(levels);
+      if (focus) byId('game').focus({ preventScroll: true });
+      hideIntro();
+      byId('intro-code').textContent = levels.current.codeName;
+      byId('intro-briefing').textContent = levels.current.briefing;
+      // Recompute display before unhiding so a fast switch restarts the fade.
+      void intro.offsetWidth;
+      intro.hidden = false;
+      introTimer = setTimeout(hideIntro, 3000);
+    },
+    bind(enqueue, progression) {
+      select.addEventListener('change', () => progression.select(select.value));
+      sandbox.addEventListener('change', () => progression.sandbox(sandbox.checked));
+      next.addEventListener('click', progression.next);
+      byId('btn-play-again').addEventListener('click', progression.replay);
+      byId('btn-level-select').addEventListener('click', () => {
+        choosingAfterMission = true;
+        summary.close();
+        showDrawer(true);
+        drawer.scrollTop = 0;
+        select.focus({ preventScroll: true });
+      });
       for (const [button, action] of [
         [takedown, 'takedown'], [fire, 'fire'], [byId('btn-reload'), 'reload'],
-        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'], [byId('btn-play-again'), 'reset'],
+        [trigger, 'triggerMode'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
       }
@@ -96,7 +148,7 @@ export function createHud(root = document) {
         toss();
       });
     },
-    update(world, { aiming, quickTap }) {
+    update(world, { aiming, quickTap }, levels) {
       const { player, guards, cqcCandidate, mission, security } = world;
       const locked = isLocked(player);
       const exposed = guards.some(hasAlertSight);
@@ -109,9 +161,16 @@ export function createHud(root = document) {
       badge(stealth, exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : suspicious ? 'SUSPICIOUS' : loud ? 'LOUD' : 'SILENT',
         exposed || alerted ? 'danger' : suspicious || loud ? 'warn' : 'safe');
       alarm.hidden = !facilityAlarmActive(world);
-      if (exposed) badge(objective, 'Break line of sight!', 'danger');
-      else if (mission.phase === 'EXTRACT') badge(objective, 'Intel secured · Reach green extraction', 'safe');
-      else badge(objective, 'Find intel · Hold still inside the blue ring');
+      if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
+      else if (mission.phase === 'COMPROMISED') badge(objective, 'Mission compromised', 'danger');
+      else if (exposed) badge(objective, 'Break line of sight!', 'danger');
+      else if (mission.phase === 'EXTRACT') badge(objective, 'Objectives secured · Reach green extraction', 'safe');
+      else {
+        const target = currentObjective(world);
+        const count = mission.objectives.length > 1 ? `${mission.completed.size}/${mission.objectives.length} · ` : '';
+        badge(objective, target ? `${count}${target.label} · Hold still` : 'Find the next objective',
+          target?.type === 'SABOTAGE' ? 'warn' : '');
+      }
       badge(focus, locked ? 'LOCKED' : aiming ? `AIM ${Math.round(player.focus * 100)}%` : 'AIM',
         locked ? 'safe' : aiming ? 'warn' : '');
       fire.classList.toggle('ready', locked);
@@ -130,7 +189,7 @@ export function createHud(root = document) {
         button.setAttribute('aria-pressed', pressed);
         button.textContent = `${label}: ${active ? 'ON' : 'OFF'} (${key})`;
       }
-      updateSummary(mission);
+      updateSummary(mission, levels);
     },
   };
 }

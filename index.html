@@ -14,62 +14,79 @@
       This game requires HTML5 Canvas.
     </canvas>
 
-    <header class="hud">
-      <div class="status" role="group" aria-label="Player status">
-        <span class="badge" id="ammo-display">AMMO 6/12</span>
-        <span class="badge" id="coin-display">COIN: 3</span>
-        <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
-        <span class="badge" id="focus-status">AIM</span>
-        <span class="badge" id="alarm-status" data-tone="danger" role="status" hidden>ALARM ACTIVE</span>
-      </div>
-
-      <div class="actions" role="group" aria-label="Game actions">
-        <button type="button" class="pill" id="btn-takedown" aria-label="Takedown (E)" hidden>TAKEDOWN</button>
-        <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel (F)" hidden>SABOTAGE</button>
-        <button type="button" class="pill" id="btn-fire">FIRE</button>
-        <button type="button" class="pill" id="btn-reload" aria-label="Reload (R)">RLD</button>
-        <button type="button" class="pill" id="btn-coin" aria-label="Throw coin (G)">COIN (G)</button>
-      </div>
-
-      <button type="button" class="pill" id="menu-toggle" aria-controls="controls-drawer" aria-expanded="false">
-        <span aria-hidden="true">☰</span> Controls
-      </button>
-
-      <p class="badge" id="mission-status" role="status">Find intel · Hold still inside the blue ring</p>
-
-      <section id="controls-drawer" aria-labelledby="controls-title" hidden>
-        <h1 id="controls-title">Controls</h1>
-        <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Aim with the mouse
-          or trackpad; an idle pointer lets you auto-aim. Hold left-click or Space to steady, then release to shoot.</p>
-        <p><strong>Touch:</strong> Drag on the left to move; smaller tilts are quieter. Drag on the right to aim.
-          Hold inside the ring to steady, then cross the dashed line to shoot. Release inside to cancel.
-          In Quick-Tap mode, tap the right half to shoot and use FIRE when you want to shoot while holding aim.</p>
-        <p><strong>Takedown:</strong> Sneak into a guard’s blue rear arc. Tap TAKEDOWN or press E (or F away from alarm panels).
-          Press R to reload.</p>
-        <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw
-          along your aim or facing direction. Guards who hear it will walk over to investigate.</p>
-        <p><strong>Security:</strong> Avoid or shoot cameras. Near an alarm panel, press F or SABOTAGE and
-          stay in reach until the hack completes. Stop guards before they finish activating a panel.</p>
-        <p><strong>Mission:</strong> Hold still in the blue intel ring for 1.5 seconds, then reach green extraction.
-          If spotted, break line of sight before the guards can capture you.</p>
-        <div class="settings">
-          <button type="button" id="btn-trigger" aria-pressed="false">Quick-Tap: OFF (M)</button>
-          <button type="button" id="btn-suppressor" aria-pressed="true">Suppressor: ON (Q)</button>
-          <button type="button" id="btn-reset">Reset scenario (T)</button>
+    <div class="hud-area">
+      <header class="hud" id="game-hud">
+        <div class="status" role="group" aria-label="Player status">
+          <span class="badge" id="ammo-display">AMMO 6/12</span>
+          <span class="badge" id="coin-display">COIN: 3</span>
+          <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
+          <span class="badge" id="focus-status">AIM</span>
+          <span class="badge" id="alarm-status" data-tone="danger" role="status" hidden>ALARM ACTIVE</span>
         </div>
-      </section>
-    </header>
+
+        <div class="actions" role="group" aria-label="Game actions">
+          <button type="button" class="pill" id="btn-takedown" aria-label="Takedown (E)" hidden>TAKEDOWN</button>
+          <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel (F)" hidden>SABOTAGE</button>
+          <button type="button" class="pill" id="btn-fire">FIRE</button>
+          <button type="button" class="pill" id="btn-reload" aria-label="Reload (R)">RLD</button>
+          <button type="button" class="pill" id="btn-coin" aria-label="Throw coin (G)">COIN (G)</button>
+        </div>
+
+        <button type="button" class="pill" id="menu-toggle" aria-controls="controls-drawer" aria-expanded="false">
+          <span aria-hidden="true">☰</span> Controls
+        </button>
+
+        <p class="badge" id="mission-status" role="status">Hold still inside the objective ring</p>
+      </header>
+      <div class="hud-overlays">
+        <aside id="mission-intro" role="status" hidden>
+          <p id="intro-code"></p>
+          <p id="intro-briefing"></p>
+        </aside>
+        <section id="controls-drawer" aria-labelledby="controls-title" hidden>
+          <h1 id="controls-title">Controls</h1>
+          <div class="mission-picker">
+            <label for="mission-select">Mission Select</label>
+            <select id="mission-select"></select>
+            <label class="sandbox-option"><input id="sandbox-unlock" type="checkbox"> Sandbox Unlock All</label>
+          </div>
+          <p><strong>Desktop:</strong> WASD moves. Hold Shift to walk silently. Aim with the mouse
+            or trackpad; an idle pointer lets you auto-aim. Hold left-click or Space to steady, then release to shoot.</p>
+          <p><strong>Touch:</strong> Drag on the left to move; smaller tilts are quieter. Drag on the right to aim.
+            Hold inside the ring to steady, then cross the dashed line to shoot. Release inside to cancel.
+            In Quick-Tap mode, tap the right half to shoot and use FIRE when you want to shoot while holding aim.</p>
+          <p><strong>Takedown:</strong> Sneak into a guard’s blue rear arc. Tap TAKEDOWN or press E (or F away from alarm panels).
+            Press R to reload.</p>
+          <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw
+            along your aim or facing direction. Guards who hear it will walk over to investigate.</p>
+          <p><strong>Security:</strong> Avoid or shoot cameras. Near an alarm panel, press F or SABOTAGE and
+            stay in reach until the hack completes. Stop guards before they finish activating a panel.</p>
+          <p><strong>Mission:</strong> Hold still in each active objective ring, then reach green extraction.
+            If spotted, break line of sight before the guards can capture you.</p>
+          <div class="settings">
+            <button type="button" id="btn-trigger" aria-pressed="false">Quick-Tap: OFF (M)</button>
+            <button type="button" id="btn-suppressor" aria-pressed="true">Suppressor: ON (Q)</button>
+            <button type="button" id="btn-reset">Replay mission (T)</button>
+          </div>
+        </section>
+      </div>
+    </div>
 
     <dialog id="mission-summary" aria-labelledby="summary-title">
-      <p class="summary-label">Mission debrief</p>
+      <p class="summary-label" id="summary-mission">Mission debrief</p>
       <h2 id="summary-title">Mission complete</h2>
       <dl>
-        <div><dt>Stealth rating</dt><dd id="summary-rating"></dd></div>
-        <div><dt>Shots fired</dt><dd id="summary-shots"></dd></div>
-        <div><dt>CQC takedowns</dt><dd id="summary-takedowns"></dd></div>
-        <div><dt>Time elapsed</dt><dd id="summary-time"></dd></div>
+        <div><dt>Rating</dt><dd id="summary-rating"></dd></div>
+        <div><dt>Time</dt><dd id="summary-time"></dd></div>
+        <div><dt>Takedowns</dt><dd id="summary-takedowns"></dd></div>
+        <div><dt>Shots</dt><dd id="summary-shots"></dd></div>
+        <div><dt>Alarms</dt><dd id="summary-alarms"></dd></div>
       </dl>
-      <button type="button" class="pill" id="btn-play-again" autofocus>Play Again</button>
+      <div class="summary-actions">
+        <button type="button" class="pill" id="btn-next-mission">Next Mission</button>
+        <button type="button" class="pill" id="btn-play-again" autofocus>Replay</button>
+        <button type="button" class="pill" id="btn-level-select">Level Select</button>
+      </div>
     </dialog>
   </main>
 </body>

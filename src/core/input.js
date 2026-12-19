@@ -141,10 +141,11 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
 
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target.closest?.('input, select, textarea, [contenteditable]')) return;
     const { code } = event;
     const action = KEY_ACTIONS[code];
     if (code === 'Space') {
-      if (event.target.closest?.('button, input, select, textarea, a, [contenteditable]')) return;
+      if (event.target.closest?.('button, a')) return;
       event.preventDefault();
     } else if (!action && !MOVE_KEYS.includes(code)) {
       return;

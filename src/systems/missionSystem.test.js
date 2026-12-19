@@ -1,19 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { CQC } from '../config.js';
+import { isCirclePathClear } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
+import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { updateGuards } from './guardAI.js';
 import { createMission, missionEnded, stealthRating, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
 import { updateSecurity } from './securitySystem.js';
 
-const intel = { x: 100, y: 0 };
+const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
-const missionWorld = (overrides = {}) => makeWorld({ mission: createMission(intel, extraction), ...overrides });
+const missionWorld = (overrides = {}) => makeWorld({ mission: createMission([intel], extraction), ...overrides });
 
 describe('mission progression', () => {
-  it('supports a full GHOST run through the authored rooms with live guards and cameras', () => {
-    const world = createScenario({ width: 800, height: 600 });
+  it.each([
+    {
+      level: LEVELS[0], start: 60, hold: 240,
+      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145]],
+      inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
+    },
+    {
+      level: LEVELS[1], start: 840, hold: 360,
+      outbound: [[680, 285], [704, 224], [815, 224], [815, 124], [1004, 124]],
+      inbound: [[815, 124], [815, 224], [704, 224], [680, 285], [185, 285], [185, 180]],
+    },
+    {
+      level: LEVELS[2], start: 510, hold: 245,
+      outbound: [
+        [540, 326], [540, 145], [828, 149, 120], [540, 145, 285], // Hack the terminal.
+        [540, 326, 270], [333, 358], [333, 504, 30], [422, 504],
+        [420, 665, 120], [661, 666, 450], [666, 586], [951, 586], // Enter via the service route.
+        [950, 744], [1208, 705],
+      ],
+      inbound: [
+        [1208, 806], [950, 806], [949, 586], [663, 586], [661, 684], [565, 684], [424, 666],
+        [415, 502], [332, 504], [333, 358], [168, 327], [160, 165],
+      ],
+    },
+  ])('supports a full GHOST run in $level.id with live patrols', ({ level, start, hold, outbound, inbound }) => {
+    const world = createScenario({ width: 800, height: 600 }, { level });
     const tick = (x = 0, y = 0, tilt = 0) => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
       updateSecurity(world, STEP);
@@ -22,7 +48,8 @@ describe('mission progression', () => {
     };
     const wait = frames => { for (let i = 0; i < frames; i++) tick(); };
     const walk = points => {
-      for (const [x, y] of points) {
+      for (const [x, y, delay = 0] of points) {
+        wait(delay);
         let reached = false;
         for (let i = 0; i < 650; i++) {
           const dx = x - world.player.x;
@@ -34,11 +61,11 @@ describe('mission progression', () => {
         expect(reached, `reached (${x}, ${y})`).toBe(true);
       }
     };
-    wait(210); // Cross the main corridor as the central camera sweeps away.
-    walk([[680, 285], [704, 224], [815, 224], [815, 124], [1004, 124]]);
-    wait(545); // Secure the intel, then wait for the return crossing.
+    wait(start);
+    walk(outbound);
+    wait(hold);
     expect(world.mission.phase).toBe('EXTRACT');
-    walk([[815, 124], [815, 224], [704, 224], [680, 285], [185, 285], [185, 180]]);
+    walk(inbound);
     expect(world.mission.phase).toBe('COMPLETE');
     expect(stealthRating(world.mission.metrics)).toBe('GHOST');
   });
@@ -47,16 +74,16 @@ describe('mission progression', () => {
     const world = missionWorld();
     const { player, mission } = world;
     updateMission(world, 2);
-    expect(mission.phase).toBe('INTEL');
+    expect(mission.phase).toBe('OBJECTIVES');
     player.x = 140.01;
     updateMission(world, 2);
-    expect(mission.holdTime).toBe(0);
+    expect(mission.objectives[0].progress).toBe(0);
     player.x = 140;
     for (let i = 0; i < 179; i++) updateMission(world, STEP);
-    expect(mission.phase).toBe('INTEL');
+    expect(mission.phase).toBe('OBJECTIVES');
     updateMission(world, STEP);
     expect(mission.phase).toBe('EXTRACT');
-    expect(mission.holdTime).toBe(1.5);
+    expect(mission.objectives[0].progress).toBe(1.5);
     player.x = extraction.x;
     updateMission(world, STEP);
     expect(mission.phase).toBe('COMPLETE');
@@ -75,14 +102,14 @@ describe('mission progression', () => {
       [() => { player.lunge = {}; }, () => { player.lunge = null; }],
     ]) {
       updateMission(world, 1);
-      expect(mission.holdTime).toBe(1);
+      expect(mission.objectives[0].progress).toBe(1);
       disrupt();
       updateMission(world, STEP, moving);
-      expect(mission.holdTime).toBe(0);
+      expect(mission.objectives[0].progress).toBe(0);
       undo();
     }
     updateMission(world, 1.49);
-    expect(mission.phase).toBe('INTEL');
+    expect(mission.phase).toBe('OBJECTIVES');
   });
 
   it('does not allow collecting intel through a wall even inside the radius', () => {
@@ -91,7 +118,41 @@ describe('mission progression', () => {
       walls: [{ x: 88, y: -40, w: 4, h: 80 }],
     });
     updateMission(world, 2);
-    expect(world.mission.holdTime).toBe(0);
+    expect(world.mission.objectives[0].progress).toBe(0);
+  });
+
+  it('lets parallel objectives finish out of order and requires all of them before extraction', () => {
+    const other = { ...intel, id: 'other', x: -100, holdTime: 0.5 };
+    const mission = createMission([intel, other], extraction);
+    const world = makeWorld({ mission, player: makePlayer(other) });
+    updateMission(world, 0.5);
+    expect([...mission.completed]).toEqual(['other']);
+    Object.assign(world.player, extraction);
+    updateMission(world, 1);
+    expect(mission.phase).toBe('OBJECTIVES');
+    Object.assign(world.player, intel);
+    updateMission(world, 1.5);
+    expect(mission.phase).toBe('EXTRACT');
+  });
+
+  it('requires the terminal hack to open the physical vault door and activate the drive', () => {
+    const world = createScenario({ width: 390, height: 844 }, { level: LEVELS[2] });
+    const { mission, player, walls } = world;
+    const [terminal, drive] = mission.objectives;
+    const doorPassable = () => isCirclePathClear(860, 586, 955, 586, player.radius, walls);
+    expect(doorPassable()).toBe(false);
+    Object.assign(player, { x: drive.x, y: drive.y });
+    updateMission(world, drive.holdTime);
+    expect(drive.progress).toBe(0);
+    Object.assign(player, { x: terminal.x, y: terminal.y });
+    updateMission(world, terminal.holdTime - STEP);
+    expect(doorPassable()).toBe(false);
+    updateMission(world, STEP);
+    expect(doorPassable()).toBe(true);
+    expect(mission.phase).toBe('OBJECTIVES');
+    Object.assign(player, { x: drive.x, y: drive.y });
+    updateMission(world, drive.holdTime);
+    expect(mission.phase).toBe('EXTRACT');
   });
 
   it('lets a detected player escape and extract as OPERATIVE without counting contact every tick', () => {
@@ -125,6 +186,10 @@ describe('mission progression', () => {
 });
 
 describe('mission metrics', () => {
+  it('rates a facility alarm as OPERATIVE even without a confirmed sighting', () => {
+    expect(stealthRating({ detections: 0, kills: 0, alarms: 1 })).toBe('OPERATIVE');
+  });
+
   it('counts live rounds and bullet kills, not blocked triggers or dry fires', () => {
     const guard = makeGuard({ x: 100 });
     const world = missionWorld({ player: makePlayer({ focus: 1 }), guards: [guard] });
@@ -135,7 +200,7 @@ describe('mission metrics', () => {
     fireShot(world, 0);
     expect(world.bodies).toMatchObject([{ x: 100, lethal: true }]);
     expect(world.guards).toHaveLength(0);
-    expect(world.mission.metrics).toEqual({ detections: 0, kills: 1, shotsFired: 1, takedowns: 0 });
+    expect(world.mission.metrics).toEqual({ detections: 0, kills: 1, shotsFired: 1, takedowns: 0, alarms: 0 });
     expect(stealthRating(world.mission.metrics)).toBe('SHADOW');
   });
 
@@ -147,7 +212,7 @@ describe('mission metrics', () => {
     updatePlayer(world, {}, CQC.duration);
     expect(world.bodies).toMatchObject([{ x: 40, lethal: false }]);
     expect(world.guards).toHaveLength(0);
-    expect(world.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 1 });
+    expect(world.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 1, alarms: 0 });
     expect(stealthRating(world.mission.metrics)).toBe('GHOST');
   });
 
@@ -159,8 +224,8 @@ describe('mission metrics', () => {
     world.bodies.push({ x: 200, y: 200 });
     world.guards[0].waypoints[0].wait = -1;
     const replay = createScenario(viewport);
-    expect(replay.mission).toMatchObject({ phase: 'INTEL', elapsed: 0, holdTime: 0 });
-    expect(replay.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 0 });
+    expect(replay.mission).toMatchObject({ phase: 'OBJECTIVES', elapsed: 0, objectives: [{ progress: 0 }] });
+    expect(replay.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 });
     expect(replay.bodies).toEqual([]);
     expect(replay.guards[0].waypoints[0].wait).toBeGreaterThan(0);
   });

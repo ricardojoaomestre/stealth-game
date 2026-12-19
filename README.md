@@ -1,10 +1,16 @@
 # Stealth Shooter
 
-A top-down Canvas stealth game written in plain JavaScript. Vite serves and builds the game at `/` and the original standalone prototype at `/demo/`.
+A top-down Canvas stealth game written in plain JavaScript. The game runs directly in the browser with native ES modules; Vite is optional.
 
 ## Run locally
 
-Use Node.js 22.12 or newer (Node.js 20.19+ on the 20.x line also works). From this directory:
+From this directory, start a static server:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [http://localhost:8000/](http://localhost:8000/) for the game or [http://localhost:8000/demo/](http://localhost:8000/demo/) for the prototype. For Vite live reload and tests, use Node.js 22.12 or newer (or 20.19+ on the 20.x line):
 
 ```sh
 npm ci
@@ -60,16 +66,28 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 Wait for **LOCKED** before shooting for a clean elimination. A rushed hit briefly stuns the guard, who then shouts. For a takedown, approach an unalerted guard's blue rear arc. In **Quick-Tap** mode a short tap on the right fires, while dragging aims without firing; tap **FIRE** with another finger to shoot while holding aim.
 
-Hold still in the blue intel ring for 1.5 seconds, then reach the pulsing green extraction zone. The edge arrow points toward the active objective when it is off-screen. If spotted, break line of sight before two seconds of continuous exposure compromises the mission. The debrief shows your rating, shots fired, completed CQC takedowns, and elapsed time. GHOST means no detections and no kills; SHADOW means no detections with at least one kill; OPERATIVE means you were detected. CQC takedowns are nonlethal.
+Hold still in each active objective ring (blue for intel, gold for sabotage), then reach the green extraction zone. The edge arrow points toward the nearest active objective when it is off-screen. If spotted, break line of sight before two seconds of continuous exposure compromises the mission.
 
-Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Break line of sight to leave a guard searching your last known position. Coins bounce off walls and clink on landing; you get three each run.
+The debrief compares your time with par and shows shots fired, completed CQC takedowns, and facility alarm activations. GHOST means no detections, facility alarms, or kills. SHADOW means a kill without a detection or facility alarm. OPERATIVE means you were detected or the facility alarm sounded. CQC takedowns are nonlethal.
+
+Successful extraction unlocks the next mission and saves your best rating in this browser. Use **☰ Controls → Mission Select** to return to an unlocked mission. **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
+
+Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Break line of sight to leave a guard searching your last known position. Coins bounce off walls and clink on landing; starting supplies are set per mission.
 
 Blue security cones show where cameras are looking. A camera that gets a clear view for long enough dispatches nearby guards. Any shot that hits a camera disables it, but the glass draws guards to investigate. An alerted guard may sprint to a nearby wall panel. Stun or eliminate the guard before the red activation ring fills, or sabotage the panel. **ALARM ACTIVE** means all guards have been dispatched and their vision cones are wider.
 
 ## Code map
 
 - `src/main.js` runs the fixed-step simulation and renders the world and touch sticks.
-- `src/config.js` holds gameplay tuning, and `src/entities/level.js` defines the scenario.
+- `src/config.js` holds gameplay defaults. `src/entities/level.js` creates fresh runtime state from level data.
+- `src/entities/levels/` contains the mission data and campaign order. `src/systems/levelManager.js` handles loading, unlocking, and persistence.
 - `src/core/` handles input, camera, and collision geometry.
 - `src/systems/` handles movement, focus, takedowns, ballistics, guard AI, sound, security, and mission progression.
 - `src/ui/hud.js` connects game state and actions to the HUD and mission debrief.
+
+## Add a mission
+
+Copy a level object in `src/entities/levels/` and add it to the ordered `LEVELS` array in `index.js`. Keep `id` stable: saved progress is keyed by it. Define the playable `bounds`, perimeter and interior `walls`, spawn, supplies, guards and their waypoint loops, cameras, panels, objectives, and extraction.
+
+- Angles are in radians; time and waypoint waits are in seconds. Camera `speed` is full sweep cycles per second, with an optional starting `phase` from `0` to `1`. A panel's `wallSide` is the direction its accessible face points (`north`, `east`, `south`, or `west`).
+- Objectives without `requires` can be completed in any order. To sequence an objective, list its prerequisite objective IDs in `requires`. A wall with `opensAfter` set to an objective ID is removed when that objective is completed and restored on replay.
