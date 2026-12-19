@@ -1,4 +1,5 @@
 import { hasLineOfSight, TAU } from '../core/math.js';
+import { hasAlertSight } from './guardAwareness.js';
 
 const INTEL_RADIUS = 40;
 const HOLD_SECONDS = 1.5;
@@ -32,7 +33,7 @@ function isInside(player, point, walls) {
 export function updateMission({ mission, player, guards, walls }, dt, moving = false) {
   if (missionEnded(mission)) return;
   mission.elapsed += dt;
-  const exposed = guards.some(guard => guard.state === 'SPOTTED' && guard.seesPlayer);
+  const exposed = guards.some(hasAlertSight);
   mission.exposure = exposed ? mission.exposure + dt : 0;
   if (mission.exposure >= CAPTURE_SECONDS - EPSILON) {
     mission.phase = 'COMPROMISED';

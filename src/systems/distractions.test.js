@@ -86,45 +86,48 @@ describe('distraction flight', () => {
 });
 
 describe('guard distraction', () => {
-  it('lures only unalerted patrols within earshot when the coin lands', () => {
+  it('lures patrols and adds suspicion to already suspicious guards within earshot', () => {
     const inRange = makeGuard({ x: 220, y: 180 });
+    const suspicious = makeGuard({ x: 220, y: 120, state: 'SUSPICIOUS', suspicion: 0.4 });
+    const alert = makeGuard({ x: 220, state: 'ALERT', suspicion: 1, target: { x: 50, y: 10, kind: 'player' } });
     const guards = [
       inRange,
       makeGuard({ x: 220, y: 181 }),
-      makeGuard({ x: 220, state: 'INVESTIGATE' }),
-      makeGuard({ x: 220, state: 'SPOTTED' }),
+      suspicious,
+      alert,
       makeGuard({ x: 220, stun: 1 }),
-      makeGuard({ x: 220, alert: 0.5 }),
     ];
     const world = makeWorld({ guards });
     throwCoin(world, facing, view);
     updateDistractions(world, DISTRACTION.flightTime);
-    expect(inRange.state).toBe('INVESTIGATE');
-    expect(inRange.targetX).toBeCloseTo(220);
-    expect(inRange.targetY).toBeCloseTo(0);
-    expect(guards.filter(guard => guard.distraction)).toEqual([inRange]);
+    expect(inRange.state).toBe('SUSPICIOUS');
+    expect(inRange.suspicion).toBeCloseTo(0.45);
+    expect(inRange.target.x).toBeCloseTo(220);
+    expect(inRange.target.y).toBeCloseTo(0);
+    expect(suspicious.suspicion).toBeGreaterThan(0.85);
+    expect(alert.target).toEqual({ x: 50, y: 10, kind: 'player' });
+    expect(guards.filter(guard => guard.target?.kind === 'coin')).toEqual([inRange, suspicious]);
   });
 
-  it('routes around walls, scans for three seconds after arriving, then walks back', () => {
+  it('routes around walls, scans for 3.5 seconds after arriving, then walks back', () => {
     const guard = makeGuard({ x: 20, angle: -Math.PI / 2 });
     const wall = { x: 70, y: -40, w: 20, h: 80 };
     const world = makeWorld({ player: makePlayer({ x: -1000 }), guards: [guard], walls: [wall] });
     emitSound(world, 130, 0, SOUND.coin, 'coin');
-    for (let i = 0; i < 360 && guard.distraction?.phase === 'walk'; i++) {
+    for (let i = 0; i < 540 && !guard.response?.scanTime; i++) {
       updateGuards(world, STEP);
       expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
     }
-    expect(guard.distraction?.phase).toBe('scan');
     expect(guard).toMatchObject({ x: 130, y: 0 });
-    expect(guard.investigate).toBeGreaterThan(3 - STEP);
+    expect(guard.response.scanTime).toBeLessThanOrEqual(STEP);
     const arrivalAngle = guard.angle;
-    for (let i = 0; i < 359; i++) updateGuards(world, STEP);
-    expect(guard.distraction?.phase).toBe('scan');
+    for (let i = 0; i < 419; i++) updateGuards(world, STEP);
+    expect(guard.state).toBe('SUSPICIOUS');
     expect(Math.abs(guard.angle - arrivalAngle)).toBeGreaterThan(0.01);
     expect(guard).toMatchObject({ x: 130, y: 0 });
     updateGuards(world, STEP);
-    expect(guard.distraction?.phase).toBe('return');
-    for (let i = 0; i < 360 && guard.distraction; i++) {
+    expect(guard.state).toBe('PATROL');
+    for (let i = 0; i < 480 && guard.patrol?.route; i++) {
       updateGuards(world, STEP);
       expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
     }
@@ -136,8 +139,8 @@ describe('guard distraction', () => {
     const wall = { x: 100, y: -50, w: 20, h: 100 };
     const world = makeWorld({ guards: [guard], walls: [wall], player: makePlayer({ x: -1000 }) });
     emitSound(world, 97, 0, SOUND.coin, 'coin');
-    for (let i = 0; i < 120; i++) updateGuards(world, STEP);
-    expect(guard.distraction?.phase).toBe('scan');
+    for (let i = 0; i < 240 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
+    expect(guard.response.scanTime).toBeGreaterThan(0);
     expect(guard.x).toBeCloseTo(84, 0);
     expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
   });
@@ -158,23 +161,21 @@ describe('guard distraction', () => {
     const world = makeWorld({ guards: [guard], player: makePlayer({ x: 100 }) });
     emitSound(world, 150, 0, SOUND.coin, 'coin');
     for (let i = 0; i < 65; i++) updateGuards(world, STEP);
-    expect(guard.state).toBe('SPOTTED');
-    expect(guard.distraction).toBeNull();
-    expect(guard.targetX).toBe(100);
+    expect(guard.state).toBe('ALERT');
+    expect(guard.target).toEqual({ x: 100, y: 0, kind: 'player' });
   });
 
-  it('still reacts in place to other sounds, and returns if interrupted away from the post', () => {
+  it('escalates on repeated noises, moves to the newest clue, and returns to its post', () => {
     const guard = makeGuard({ x: 40 });
     const world = makeWorld({ guards: [guard], player: makePlayer({ x: -1000 }) });
     emitSound(world, 100, 0, SOUND.coin, 'coin');
     updateGuards(world, 0.2);
-    const interruptedX = guard.x;
-    emitSound(world, 100, 0, SOUND.stepMax, 'step');
-    expect(guard.distraction).toBeNull();
-    expect(guard.alert).toBe(1);
-    updateGuards(world, 1);
-    expect(guard.x).toBe(interruptedX);
-    for (let i = 0; i < 360; i++) updateGuards(world, STEP);
+    emitSound(world, 125, 0, SOUND.stepMax, 'step');
+    expect(guard.state).toBe('ALERT');
+    expect(guard.suspicion).toBe(1);
+    for (let i = 0; i < 240 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
+    expect(guard.x).toBe(125);
+    for (let i = 0; i < 1600; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 40, y: 0, state: 'PATROL' });
   });
 });

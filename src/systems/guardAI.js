@@ -1,6 +1,9 @@
-import { AIM, GUARD } from '../config.js';
-import { angleDiff, damp, hasLineOfSight, lerpAngle } from '../core/math.js';
+import { AIM, GUARD, SECURITY } from '../config.js';
+import { clamp, damp, hasLineOfSight, lerpAngle, TAU } from '../core/math.js';
+import { visionSample } from '../core/vision.js';
+import { addSuspicion, isGuardActive, recordDetection, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
+import { canUseAlarm, findAlarmRun, guardVisionHalfArc, triggerFacilityAlarm } from './securitySystem.js';
 
 export function visibleGuards(world, range = AIM.range) {
   const { player, guards, walls } = world;
@@ -12,30 +15,11 @@ export function visibleGuards(world, range = AIM.range) {
     .map(({ guard }) => guard);
 }
 
-export function markSpotted(guard, { player, mission }) {
-  if (guard.state !== 'SPOTTED' && mission) mission.metrics.detections++;
-  guard.state = 'SPOTTED';
-  guard.alert = 1;
-  guard.distraction = null;
-  guard.pace = 0;
-  guard.targetX = player.x;
-  guard.targetY = player.y;
-}
-
-export const isUnalerted = guard => guard.state === 'PATROL' && guard.alert === 0 && guard.stun === 0;
-export const canTakedown = guard => isUnalerted(guard) ||
-  (guard.state === 'INVESTIGATE' && !!guard.distraction && guard.alert === 0 && guard.stun === 0);
-
-export function investigateDistraction(guard, x, y, walls) {
-  guard.state = 'INVESTIGATE';
-  guard.pace = 0;
-  guard.targetX = x;
-  guard.targetY = y;
-  guard.distraction = { phase: 'walk', route: guardRoute(guard, { x, y }, walls) };
-}
+export const canTakedown = guard => !guard.seesPlayer && !(guard.stun > 0) &&
+  (guard.state === 'PATROL' || (guard.state === 'SUSPICIOUS' && guard.target?.kind === 'coin'));
 
 // Velocity stays on each validated route segment, so damping can't cut through a corner.
-function walkRoute(guard, route, speed, dt, glance = 0) {
+function walkRoute(guard, route, speed, dt) {
   while (route.length && dt > 0) {
     const point = route[0];
     const dx = point.x - guard.x;
@@ -47,7 +31,7 @@ function walkRoute(guard, route, speed, dt, glance = 0) {
       guard.pace += (desired - guard.pace) * damp(GUARD.paceDamping, dt);
       const travelTime = distance / guard.pace;
       const step = Math.min(dt, travelTime);
-      guard.angle = lerpAngle(guard.angle, Math.atan2(dy, dx) + glance, damp(GUARD.trackingTurn, step));
+      guard.angle = lerpAngle(guard.angle, Math.atan2(dy, dx), damp(GUARD.trackingTurn, step));
       if (step < travelTime) {
         guard.x += dx * step / travelTime;
         guard.y += dy * step / travelTime;
@@ -67,9 +51,12 @@ function patrolFor(guard) {
   return guard.patrol ??= { index: 0, route: null, wait: 0, scanAngle: guard.baseAngle };
 }
 
+function patrolPoints(guard) {
+  return guard.waypoints?.length ? guard.waypoints : [{ x: guard.postX, y: guard.postY }];
+}
+
 function arriveAtWaypoint(guard) {
-  const { waypoints } = guard;
-  if (!waypoints?.length) return;
+  const waypoints = patrolPoints(guard);
   const patrol = patrolFor(guard);
   const point = waypoints[patrol.index];
   const next = waypoints[(patrol.index + 1) % waypoints.length];
@@ -82,129 +69,153 @@ function arriveAtWaypoint(guard) {
   guard.sweepTime = 0;
 }
 
-function finishInvestigation(guard, walls) {
-  const points = guard.waypoints?.length
-    ? guard.waypoints
-    : [{ x: guard.postX ?? guard.x, y: guard.postY ?? guard.y }];
-  const nearest = points.map((point, index) => ({ point, index, distance: Math.hypot(point.x - guard.x, point.y - guard.y) }))
+function resumePatrol(guard, walls) {
+  guard.state = 'PATROL';
+  guard.target = guard.response = null;
+  guard.pace = 0;
+  guard.sweepTime = 0;
+  const patrol = patrolFor(guard);
+  const nearest = patrolPoints(guard).map((point, index) => ({ point, index, distance: Math.hypot(point.x - guard.x, point.y - guard.y) }))
     .sort((a, b) => a.distance - b.distance);
   for (const { point, index } of nearest) {
     const route = guardRoute(guard, point, walls);
     const end = route.at(-1);
     if (end?.x === point.x && end.y === point.y) {
-      Object.assign(patrolFor(guard), { index, wait: 0, route: null });
-      guard.pace = 0;
-      guard.distraction = { phase: 'return', route };
+      Object.assign(patrol, { index, wait: 0, route });
       return;
     }
   }
-  resumePatrol(guard);
-}
-
-function resumePatrol(guard) {
-  guard.state = 'PATROL';
-  guard.distraction = null;
-  arriveAtWaypoint(guard);
-}
-
-function updateDistraction(guard, walls, dt) {
-  const distraction = guard.distraction;
-  if (distraction.phase !== 'scan') {
-    dt = walkRoute(guard, distraction.route, GUARD.investigateSpeed, dt);
-    if (distraction.route.length) return;
-    if (distraction.phase === 'return') {
-      resumePatrol(guard);
-      return;
-    }
-    distraction.phase = 'scan';
-    distraction.scanAngle = guard.angle;
-    guard.investigate = GUARD.investigateDuration;
-  }
-  guard.investigate = Math.max(0, guard.investigate - dt);
-  const elapsed = GUARD.investigateDuration - guard.investigate;
-  const sweep = distraction.scanAngle + Math.sin(elapsed / GUARD.investigateDuration * Math.PI * 2) * GUARD.sweepArc;
-  guard.angle = lerpAngle(guard.angle, sweep, damp(GUARD.trackingTurn, dt));
-  if (guard.investigate <= 1e-9) finishInvestigation(guard, walls);
+  Object.assign(patrol, { wait: Infinity, route: null, scanAngle: guard.angle });
 }
 
 function updatePatrol(guard, walls, dt) {
   const patrol = patrolFor(guard);
-  const alerted = guard.state === 'ALERT';
-  const rate = alerted ? GUARD.alertSweepRate : GUARD.sweepRate;
-  const arc = alerted ? GUARD.alertSweepArc : GUARD.sweepArc;
-  const sweep = Math.sin(guard.sweepTime * rate) * arc;
-  if (guard.bodyScan > 0) {
-    guard.bodyScan = Math.max(0, guard.bodyScan - dt);
-    guard.angle = lerpAngle(guard.angle, guard.bodyBearing + sweep, damp(GUARD.trackingTurn, dt));
-  } else if (patrol.wait > 0 || !guard.waypoints?.length) {
+  if (patrol.wait > 0 || (!guard.waypoints?.length && !patrol.route)) {
+    const sweep = Math.sin(guard.sweepTime * GUARD.sweepRate) * GUARD.sweepArc;
     patrol.wait = Math.max(0, patrol.wait - dt);
     guard.angle = lerpAngle(guard.angle, patrol.scanAngle + sweep, damp(GUARD.trackingTurn, dt));
   } else {
-    patrol.route ??= guardRoute(guard, guard.waypoints[patrol.index], walls);
-    walkRoute(guard, patrol.route, GUARD.patrolSpeed, dt, alerted ? sweep * 0.55 : 0);
+    patrol.route ??= guardRoute(guard, patrolPoints(guard)[patrol.index], walls);
+    walkRoute(guard, patrol.route, GUARD.patrolSpeed, dt);
     if (!patrol.route.length) arriveAtWaypoint(guard);
   }
 }
 
-function inVision(guard, target, walls, range) {
-  const dx = target.x - guard.x;
-  const dy = target.y - guard.y;
-  return Math.hypot(dx, dy) <= range &&
-    Math.abs(angleDiff(guard.angle, Math.atan2(dy, dx))) <= GUARD.visionHalfArc &&
-    hasLineOfSight(guard.x, guard.y, target.x, target.y, walls);
-}
-
-function discoverBody(guard, bodies, walls) {
-  const body = bodies.find(body => !guard.seenBodies?.has(body) && inVision(guard, body, walls, GUARD.bodyVisionRange));
+function discoverBody(guard, bodies, walls, halfArc) {
+  const body = bodies.find(body => !guard.seenBodies?.has(body) &&
+    visionSample(guard, body, walls, GUARD.bodyVisionRange, halfArc));
   if (!body) return;
   (guard.seenBodies ??= new Set()).add(body);
-  guard.state = 'ALERT';
-  guard.bodyScan = GUARD.alertScanDuration;
-  guard.bodyBearing = Math.atan2(body.y - guard.y, body.x - guard.x);
-  guard.pace = 0;
-  guard.sweepTime = 0;
+  addSuspicion(guard, body, 'body', GUARD.bodySuspicion);
+}
+
+function face(guard, point, dt) {
+  if (guard.x !== point.x || guard.y !== point.y) {
+    guard.angle = lerpAngle(guard.angle, Math.atan2(point.y - guard.y, point.x - guard.x), damp(GUARD.trackingTurn, dt));
+  }
+}
+
+function updateResponse(guard, walls, dt) {
+  const { target } = guard;
+  const alert = guard.state === 'ALERT';
+  if (guard.seesPlayer && Math.hypot(target.x - guard.x, target.y - guard.y) <= GUARD.pursuitStopDistance) {
+    guard.response = null;
+    guard.pace = 0;
+    return;
+  }
+  let response = guard.response;
+  const shift = response ? Math.hypot(target.x - response.goal.x, target.y - response.goal.y) : Infinity;
+  if (!response || shift >= GUARD.retargetDistance || (!response.route.length && shift > 1e-6)) {
+    guard.response = response = { goal: target, route: guardRoute(guard, target, walls), scanTime: 0, scanAngle: null };
+  }
+  const speed = GUARD.patrolSpeed * (alert ? GUARD.pursuitSpeedScale : GUARD.suspiciousSpeedScale);
+  dt = walkRoute(guard, response.route, speed, dt);
+  if (response.route.length || guard.seesPlayer || dt <= 0) return;
+
+  response.scanAngle ??= guard.angle;
+  response.scanTime += dt;
+  const duration = alert ? GUARD.searchDuration : GUARD.investigateDuration;
+  const arc = alert ? GUARD.alertSweepArc : GUARD.sweepArc;
+  const bearing = response.scanAngle + Math.sin(TAU * response.scanTime / duration) * arc;
+  guard.angle = lerpAngle(guard.angle, bearing, damp(GUARD.trackingTurn, dt));
+  if (alert) {
+    // Keep the full alert during the LKP sweep, then step down into a suspicious scan.
+    const excess = response.scanTime - duration;
+    if (excess >= -1e-9) {
+      guard.state = 'SUSPICIOUS';
+      guard.suspicion = Math.max(GUARD.suspiciousThreshold, 1 - Math.max(1e-9, GUARD.suspicionDecay * excess));
+      guard.confirmedDetection = false;
+      response.scanTime = 0;
+      response.scanAngle = guard.angle;
+    }
+  } else {
+    // A weak clue still gets a complete scan even if its meter reaches the threshold early.
+    const floor = response.scanTime < duration - 1e-9 ? GUARD.suspiciousThreshold : 0;
+    guard.suspicion = Math.max(floor, guard.suspicion - GUARD.suspicionDecay * dt);
+    if (guard.suspicion < GUARD.suspiciousThreshold) resumePatrol(guard, walls);
+  }
+}
+
+function updateAlarmRun(world, guard, dt) {
+  if (!guard.alarmChecked) {
+    guard.alarmRun = findAlarmRun(world, guard);
+    guard.alarmChecked = true;
+  }
+  const run = guard.alarmRun;
+  if (!run) return false;
+  if (!canUseAlarm(world, run.panel)) {
+    guard.alarmRun = null;
+    return false;
+  }
+  const left = walkRoute(guard, run.route, GUARD.patrolSpeed * SECURITY.panel.runSpeedScale, dt);
+  if (!run.route.length) {
+    face(guard, run.panel, left);
+    run.elapsed += left;
+    if (run.elapsed >= SECURITY.panel.activationTime - 1e-9) triggerFacilityAlarm(world, guard);
+  }
+  return true;
 }
 
 export function updateGuards(world, dt) {
   const { player, guards, walls, bodies = [] } = world;
   for (const guard of guards) {
+    guard.postX ??= guard.x;
+    guard.postY ??= guard.y;
     guard.seesPlayer = false;
-    if (player.lunge?.guard === guard) continue;
-    if (guard.stun > 0) {
+    if (!isGuardActive(guard, player)) {
+      guard.alarmRun = null;
+      guard.pace = 0;
       guard.stun = Math.max(0, guard.stun - dt);
       continue;
     }
 
     guard.sweepTime += dt;
-    const patrolling = guard.state === 'PATROL' || guard.state === 'ALERT';
-    if (patrolling) discoverBody(guard, bodies, walls);
-    if (guard.distraction) {
-      updateDistraction(guard, walls, dt);
-    } else if (patrolling) {
-      updatePatrol(guard, walls, dt);
-    } else {
-      const facing = Math.atan2(guard.targetY - guard.y, guard.targetX - guard.x);
-      guard.angle = lerpAngle(guard.angle, facing, damp(GUARD.investigateTurn, dt));
+    const halfArc = guardVisionHalfArc(world);
+    const vision = visionSample(guard, player, walls, GUARD.visionRange, halfArc);
+    guard.seesPlayer = !!vision;
+    if (vision) {
+      const depth = clamp((vision.distance - GUARD.closeVisionRange) / (GUARD.visionRange - GUARD.closeVisionRange), 0, 1);
+      const difficulty = Math.max(depth, vision.offset / halfArc);
+      const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
+      if (guard.state !== 'ALERT') addSuspicion(guard, player, 'player', dt / exposureTime);
+      if (guard.state === 'ALERT') {
+        setGuardTarget(guard, player, 'player');
+        rememberPlayerPosition(world, player);
+        recordDetection(world, guard);
+      }
+    } else if (guard.state === 'PATROL') {
+      discoverBody(guard, bodies, walls, halfArc);
     }
 
-    guard.seesPlayer = inVision(guard, player, walls, GUARD.visionRange);
-    if (guard.seesPlayer) {
-      const bearing = Math.atan2(player.y - guard.y, player.x - guard.x);
-      guard.alert = Math.min(1, guard.alert + dt * GUARD.suspicionRate);
-      if (!guard.distraction) {
-        guard.targetX = player.x;
-        guard.targetY = player.y;
+    if (guard.state === 'ALERT' && updateAlarmRun(world, guard, dt)) continue;
+    if (guard.state === 'PATROL') {
+      if (!vision) {
+        guard.suspicion = Math.max(0, guard.suspicion - dt * GUARD.suspicionDecay);
+        updatePatrol(guard, walls, dt);
       }
-      guard.angle = lerpAngle(guard.angle, bearing, damp(GUARD.trackingTurn, dt));
-      if (guard.alert === 1) markSpotted(guard, world);
-    } else if (guard.distraction || patrolling) {
-      guard.alert = Math.max(0, guard.alert - dt * GUARD.suspicionDecay);
-    } else if (guard.state === 'INVESTIGATE') {
-      guard.investigate -= dt;
-      if (guard.investigate <= 1e-9) {
-        guard.alert = 0;
-        finishInvestigation(guard, walls);
-      }
+    } else {
+      updateResponse(guard, walls, dt);
     }
+    if (vision) face(guard, player, dt);
   }
 }

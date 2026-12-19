@@ -60,22 +60,54 @@ export const GUARD = {
   hitRadius: 18,
   visionRange: 240,
   visionHalfArc: 0.48,
-  suspicionRate: 2.2,
-  suspicionDecay: 1,
+  closeDetectionTime: 0.55,
+  edgeDetectionTime: 1.2,
+  closeVisionRange: 40,
+  suspiciousThreshold: 0.35,
+  suspicionDecay: 0.12,
   sweepRate: 0.9,
   sweepArc: 0.65,
   patrolSpeed: 82,
+  suspiciousSpeedScale: 0.75,
+  pursuitSpeedScale: 1.45,
   paceDamping: 8,
   brakingDistance: 24,
   bodyVisionRange: 200,
-  alertScanDuration: 2,
-  alertSweepRate: 5,
+  bodySuspicion: 0.65,
   alertSweepArc: 1.2,
-  investigateTurn: 5,
   trackingTurn: 10,
-  investigateDuration: 3,
-  investigateSpeed: 105,
+  investigateDuration: 3.5,
+  searchDuration: 4,
+  retargetDistance: 6,
+  pursuitStopDistance: 28,
   grazeStun: 1.6,
+};
+
+export const SECURITY = {
+  alarmVisionScale: 1.2,
+  camera: {
+    range: 235,
+    halfArc: radians(24),
+    detectionTime: 0.8,
+    suspicionDecay: 0.8,
+    sweepPeriod: 4.8,
+    sweeps: {
+      north: [radians(-147), radians(-33)],
+      west: [radians(123), radians(237)],
+    },
+    pulseRadius: 350,
+    hitRadius: 9,
+    shatterRadius: 160,
+    sparkDuration: 0.42,
+  },
+  panel: {
+    dispatchRange: 280,
+    runSpeedScale: 1.45,
+    activationTime: 1.5,
+    sabotageRange: 44,
+    sabotageTime: 1.2,
+    standOff: 20,
+  },
 };
 
 export const SOUND = {
@@ -92,6 +124,19 @@ export const SOUND = {
   rippleStart: 10,
   rippleEase: 8,
   rippleMinSpeed: 90,
+  // [gain at the edge of earshot, gain at the source]
+  suspicion: {
+    step: [0.45, 0.65],
+    coin: [0.45, 0.65],
+    impact: [0.40, 0.58],
+    dry: [0.35, 0.50],
+    reload: [0.22, 0.38],
+    scuffle: [0.35, 0.50],
+    shout: [0.55, 0.85],
+    suppressed: [0.48, 0.73],
+    loud: [1, 1],
+    shatter: [0.45, 0.65],
+  },
 };
 
 export const INPUT = {

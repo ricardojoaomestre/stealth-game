@@ -44,7 +44,7 @@ body {
   right: var(--right);
   left: var(--left);
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas: "status actions menu" "objective objective objective";
   align-items: center;
   gap: 6px;
@@ -58,8 +58,8 @@ body {
   white-space: nowrap;
 }
 
-.status { grid-area: status; }
-.actions { grid-area: actions; justify-content: center; }
+.status { grid-area: status; flex-wrap: wrap; min-width: 0; }
+.actions { grid-area: actions; justify-content: center; flex-wrap: wrap; }
 #menu-toggle { grid-area: menu; justify-self: end; }
 #mission-status { grid-area: objective; justify-self: start; margin: 0; }
 
@@ -76,6 +76,18 @@ body {
 .badge[data-tone="safe"] { color: #86efac; }
 .badge[data-tone="warn"] { color: #fde047; }
 .badge[data-tone="danger"] { color: #fca5a5; }
+#alarm-status {
+  border-color: #9f414a;
+  animation: alarm-pulse 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes alarm-pulse {
+  to { background: #482229; border-color: #f87171; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #alarm-status { animation: none; }
+}
 
 button {
   cursor: pointer;
@@ -94,6 +106,11 @@ button:focus-visible, canvas:focus-visible {
 #btn-fire { border-color: #ef4444; background: #471e24; }
 #btn-fire.ready { border-color: #4ade80; background: #153b29; }
 #btn-takedown { border-color: #38bdf8; background: #123749; }
+#btn-sabotage {
+  border-color: #22d3ee;
+  color: #a5f3fc;
+  background: linear-gradient(90deg, #155768 var(--progress, 0%), #123137 var(--progress, 0%));
+}
 #btn-coin:not(:disabled) { border-color: #b89a50; color: #fde68a; }
 .pill:disabled { opacity: 0.5; cursor: default; }
 
@@ -154,13 +171,13 @@ button:focus-visible, canvas:focus-visible {
 #btn-play-again { width: 100%; background: #183527; border-color: #4ade80; }
 
 @media (max-width: 800px) {
-  :root { --hud-height: 124px; }
-  .hud { grid-template-columns: 1fr auto; grid-template-areas: "status menu" "actions actions" "objective objective"; }
+  :root { --hud-height: 150px; }
+  .hud { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status menu" "actions actions" "objective objective"; }
 }
 
 @media (max-width: 350px) {
   :root { --gutter: 6px; }
-  .status { gap: 3px; flex-wrap: wrap; min-width: 0; }
+  .status { gap: 3px; }
   .badge { padding-inline: 4px; }
   .actions .pill { padding-inline: 8px; }
   #menu-toggle { padding-inline: 8px; }

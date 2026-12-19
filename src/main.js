@@ -1,7 +1,8 @@
 import { AIM, CQC, GUARD, INPUT, LOOP } from './config.js';
 import { cameraView, updateCamera } from './core/camera.js';
 import { createInput } from './core/input.js';
-import { angleDiff, segmentAabbTime, TAU } from './core/math.js';
+import { TAU } from './core/math.js';
+import { drawVisionCone } from './core/vision.js';
 import { createScenario } from './entities/level.js';
 import { createCoinAudio, updateRipples } from './systems/acoustics.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
@@ -10,6 +11,9 @@ import { drawMission, drawMissionBearing, missionEnded, updateMission } from './
 import {
   fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
+import {
+  drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, startSabotage, updateSecurity,
+} from './systems/securitySystem.js';
 import { createHud } from './ui/hud.js';
 
 const canvas = document.querySelector('#game');
@@ -62,6 +66,12 @@ function tick(now, dt) {
       case 'takedown':
         tryTakedown(world);
         break;
+      case 'interact':
+        if (!startSabotage(world)) tryTakedown(world);
+        break;
+      case 'sabotage':
+        startSabotage(world);
+        break;
       case 'throwCoin':
         throwCoin(world, action.aim, view);
         break;
@@ -78,9 +88,10 @@ function tick(now, dt) {
   const aiming = input.isAiming();
   const movement = input.getMovement();
   updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
-  updateGuards(world, dt);
   updateBullets(world, dt);
   updateDistractions(world, dt, coinAudio.clink);
+  updateSecurity(world, dt);
+  updateGuards(world, dt);
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   updateCamera(world.camera, world.player, viewport, aiming && !world.player.lunge, dt);
@@ -132,36 +143,14 @@ function drawGrid({ x, y }, { width, height }) {
   ctx.stroke();
 }
 
-function drawVision(guard, walls) {
-  const { x, y, angle } = guard;
-  const { visionRange: range, visionHalfArc: arc } = GUARD;
-  const rays = Array.from({ length: 17 }, (_, i) => -arc + i * arc / 8);
-  for (const wall of walls) {
-    for (const cx of [wall.x, wall.x + wall.w]) {
-      for (const cy of [wall.y, wall.y + wall.h]) {
-        const offset = angleDiff(angle, Math.atan2(cy - y, cx - x));
-        if (Math.abs(offset) + 1e-4 < arc) rays.push(offset - 1e-4, offset + 1e-4);
-      }
-    }
-  }
-  rays.sort((a, b) => a - b);
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  for (const offset of rays) {
-    const dx = Math.cos(angle + offset) * range;
-    const dy = Math.sin(angle + offset) * range;
-    let t = 1;
-    for (const wall of walls) t = Math.min(t, segmentAabbTime(x, y, x + dx, y + dy, wall));
-    ctx.lineTo(x + dx * t, y + dy * t);
-  }
-  ctx.closePath();
-  ctx.fillStyle = guard.alert > 0.5 ? '#ef444440' : guard.state === 'ALERT' ? '#fb923c40' : '#facc1425';
-  ctx.fill();
-}
+const guardConeColor = guard => guard.state === 'ALERT' ? '#ef444440' :
+  guard.state === 'SUSPICIOUS' ? '#facc143b' : '#d4d4d419';
 
 function drawGuard(guard, world) {
   const stunned = guard.stun > 0 || world.player.lunge?.guard === guard;
-  const color = stunned ? '#c084fc' : guard.alert > 0.5 ? '#ef4444' : guard.state === 'ALERT' ? '#fb923c' : '#facc15';
+  const alert = guard.state === 'ALERT';
+  const suspicious = guard.state === 'SUSPICIOUS';
+  const color = stunned ? '#c084fc' : alert ? '#ef4444' : suspicious ? '#fde047' : '#facc15';
   ctx.save();
   ctx.translate(guard.x, guard.y);
   ctx.rotate(guard.angle);
@@ -170,9 +159,24 @@ function drawGuard(guard, world) {
   ctx.fillRect(4, -2, 9, 4);
   ctx.restore();
 
-  if (guard === world.aimTarget && !world.cqcCandidate && !world.player.lunge) {
-    const locked = isLocked(world.player);
-    ring(guard.x, guard.y, 44 - world.player.focus * 24, locked ? '#4ade80' : '#fbbf24', locked ? 2.5 : 1.5);
+  if (!stunned && (alert || suspicious)) {
+    ctx.save();
+    ctx.translate(guard.x, guard.y - GUARD.radius - 11);
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#18181b';
+    ctx.strokeText(alert ? '!' : '?', 0, 0);
+    ctx.fillStyle = color;
+    ctx.fillText(alert ? '!' : '?', 0, 0);
+    if (suspicious) {
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(-8, 8, 16, 3);
+      ctx.fillStyle = color;
+      ctx.fillRect(-8, 8, 16 * guard.suspicion, 3);
+    }
+    ctx.restore();
   }
 }
 
@@ -244,8 +248,12 @@ function render(now) {
   ctx.fillStyle = '#19191f';
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   drawGrid(view, viewport);
+  drawSecurityCones(ctx, world);
+  const guardArc = guardVisionHalfArc(world);
   for (const guard of guards) {
-    if (guard.stun === 0 && player.lunge?.guard !== guard) drawVision(guard, walls);
+    if (guard.stun === 0 && player.lunge?.guard !== guard) {
+      drawVisionCone(ctx, guard, walls, GUARD.visionRange, guardArc, guardConeColor(guard));
+    }
     if (canTakedown(guard) && player.lunge?.guard !== guard) {
       const active = guard === cqcCandidate;
       wedge(guard.x, guard.y, CQC.reach, guard.angle + Math.PI, CQC.halfArc,
@@ -266,7 +274,14 @@ function render(now) {
   }
   drawMission(ctx, mission, motion.matches);
   for (const body of bodies) drawBody(body);
+  drawSecurityDevices(ctx, world, motion.matches);
   for (const guard of guards) drawGuard(guard, world);
+  const target = world.aimTarget;
+  if (target && !target.disabled && !cqcCandidate && !player.lunge &&
+      (guards.includes(target) || world.security.cameras.includes(target))) {
+    const locked = isLocked(player);
+    ring(target.x, target.y, 44 - player.focus * 24, locked ? '#4ade80' : '#fbbf24', locked ? 2.5 : 1.5);
+  }
   for (const bullet of bullets) ring(bullet.x, bullet.y, bullet.lethal ? 3.5 : 2.5, null, 0, '#fef08a');
   drawPlayer(player, !cqcCandidate && !player.lunge);
   if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view);

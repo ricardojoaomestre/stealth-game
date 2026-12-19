@@ -1,6 +1,7 @@
-import { DISTRACTION, MOVEMENT, WEAPON } from '../config.js';
+import { DISTRACTION, MOVEMENT, SECURITY, WEAPON } from '../config.js';
 import { createCamera } from '../core/camera.js';
 import { createMission } from '../systems/missionSystem.js';
+import { createSecurity } from '../systems/securitySystem.js';
 
 const SPAWN = { x: 180, y: 285 };
 const BOUNDS = { x: 100, y: 100, w: 1000, h: 640 };
@@ -31,6 +32,21 @@ const WALLS = [
   { x: 922, y: 285, w: 88, h: 30 },
   { x: 520, y: 545, w: 90, h: 32 },
   { x: 929, y: 551, w: 85, h: 32 },
+];
+
+const cameraMount = (x, y, facing, phase) => {
+  const [minAngle, maxAngle] = SECURITY.camera.sweeps[facing];
+  return { x, y, minAngle, maxAngle, phase };
+};
+const SECURITY_CAMERAS = [
+  cameraMount(350, 390, 'north', 0.1), // West approach
+  cameraMount(750, 295, 'west', 0.35), // Central doorway
+  cameraMount(1070, 390, 'north', 0.6), // East corridor
+];
+const ALARM_PANELS = [
+  { x: 429, y: 367, angle: 0 },
+  { x: 755, y: 516, angle: Math.PI },
+  { x: 1095, y: 327, angle: Math.PI },
 ];
 
 const PATROLS = [
@@ -77,6 +93,7 @@ export function createScenario(viewport, { suppressed = true } = {}) {
     bounds: BOUNDS,
     walls: WALLS,
     mission: createMission(INTEL, EXTRACTION),
+    security: createSecurity(SECURITY_CAMERAS, ALARM_PANELS),
     guards: PATROLS.map(route => {
       const [{ x, y }, next] = route;
       const angle = Math.atan2(next.y - y, next.x - x);
@@ -86,12 +103,8 @@ export function createScenario(viewport, { suppressed = true } = {}) {
         sweepTime: 0,
         pace: 0,
         state: 'PATROL',
-        alert: 0,
+        suspicion: 0,
         stun: 0,
-        investigate: 0,
-        distraction: null,
-        targetX: x,
-        targetY: y,
       };
     }),
     bodies: [],

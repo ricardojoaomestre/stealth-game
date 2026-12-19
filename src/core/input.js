@@ -2,7 +2,7 @@ import { INPUT } from '../config.js';
 import { clamp } from './math.js';
 
 const KEY_ACTIONS = {
-  KeyF: 'takedown', KeyE: 'takedown', KeyQ: 'suppressor',
+  KeyF: 'interact', KeyE: 'takedown', KeyQ: 'suppressor',
   KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin',
 };
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];

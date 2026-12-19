@@ -1,6 +1,8 @@
-import { MOVEMENT } from '../config.js';
+import { MOVEMENT, SECURITY } from '../config.js';
+import { hasAlertSight } from '../systems/guardAwareness.js';
 import { missionEnded, stealthRating } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
+import { facilityAlarmActive, sabotageCandidate } from '../systems/securitySystem.js';
 
 function badge(element, text, tone = '') {
   if (element.textContent !== text) element.textContent = text;
@@ -17,10 +19,12 @@ export function createHud(root = document) {
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
   const stealth = byId('stealth-status');
+  const alarm = byId('alarm-status');
   const focus = byId('focus-status');
   const fire = byId('btn-fire');
   const coin = byId('btn-coin');
   const takedown = byId('btn-takedown');
+  const sabotage = byId('btn-sabotage');
   const trigger = byId('btn-trigger');
   const suppressor = byId('btn-suppressor');
   const menu = byId('menu-toggle');
@@ -73,6 +77,9 @@ export function createHud(root = document) {
       ]) {
         button.addEventListener('click', () => enqueue(action));
       }
+      // Start on press, including a secondary touch. A keyboard click has no pointer press.
+      sabotage.addEventListener('pointerdown', event => { if (event.button === 0) enqueue('sabotage'); });
+      sabotage.addEventListener('click', event => { if (event.detail === 0) enqueue('sabotage'); });
       const toss = () => enqueue('throwCoin', { usePointer: false });
       let touchRelease = -Infinity;
       // Secondary touches may not produce a click while another finger holds the aim stick.
@@ -90,16 +97,18 @@ export function createHud(root = document) {
       });
     },
     update(world, { aiming, quickTap }) {
-      const { player, guards, cqcCandidate, mission } = world;
+      const { player, guards, cqcCandidate, mission, security } = world;
       const locked = isLocked(player);
-      const exposed = guards.some(guard => guard.state === 'SPOTTED' && guard.seesPlayer);
+      const exposed = guards.some(hasAlertSight);
       const alerted = guards.some(guard => guard.state === 'ALERT');
+      const suspicious = guards.some(guard => guard.state === 'SUSPICIOUS');
       const loud = player.speed > MOVEMENT.silentWalkCap;
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
       badge(coins, `COIN: ${player.coins}`, player.coins === 0 ? 'warn' : '');
-      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'BODY FOUND' : loud ? 'LOUD' : 'SILENT',
-        exposed ? 'danger' : alerted || loud ? 'warn' : 'safe');
+      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : suspicious ? 'SUSPICIOUS' : loud ? 'LOUD' : 'SILENT',
+        exposed || alerted ? 'danger' : suspicious || loud ? 'warn' : 'safe');
+      alarm.hidden = !facilityAlarmActive(world);
       if (exposed) badge(objective, 'Break line of sight!', 'danger');
       else if (mission.phase === 'EXTRACT') badge(objective, 'Intel secured · Reach green extraction', 'safe');
       else badge(objective, 'Find intel · Hold still inside the blue ring');
@@ -108,6 +117,10 @@ export function createHud(root = document) {
       fire.classList.toggle('ready', locked);
       coin.disabled = player.coins === 0 || !!player.lunge;
       takedown.hidden = !cqcCandidate;
+      sabotage.hidden = missionEnded(mission) || !(security?.sabotage || sabotageCandidate(world));
+      const progress = security?.sabotage ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
+      const percent = `${progress}%`;
+      if (sabotage.style.getPropertyValue('--progress') !== percent) sabotage.style.setProperty('--progress', percent);
 
       for (const [button, label, active, key] of [
         [trigger, 'Quick-Tap', quickTap, 'M'], [suppressor, 'Suppressor', player.suppressed, 'Q'],

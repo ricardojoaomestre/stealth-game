@@ -5,16 +5,18 @@ import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { updateGuards } from './guardAI.js';
 import { createMission, missionEnded, stealthRating, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
+import { updateSecurity } from './securitySystem.js';
 
 const intel = { x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
 const missionWorld = (overrides = {}) => makeWorld({ mission: createMission(intel, extraction), ...overrides });
 
 describe('mission progression', () => {
-  it('supports a full GHOST run through the authored rooms with live guards', () => {
+  it('supports a full GHOST run through the authored rooms with live guards and cameras', () => {
     const world = createScenario({ width: 800, height: 600 });
     const tick = (x = 0, y = 0, tilt = 0) => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
+      updateSecurity(world, STEP);
       updateGuards(world, STEP);
       updateMission(world, STEP, tilt > 0);
     };
@@ -32,9 +34,9 @@ describe('mission progression', () => {
         expect(reached, `reached (${x}, ${y})`).toBe(true);
       }
     };
-    wait(180);
+    wait(210); // Cross the main corridor as the central camera sweeps away.
     walk([[680, 285], [704, 224], [815, 224], [815, 124], [1004, 124]]);
-    wait(200);
+    wait(545); // Secure the intel, then wait for the return crossing.
     expect(world.mission.phase).toBe('EXTRACT');
     walk([[815, 124], [815, 224], [704, 224], [680, 285], [185, 285], [185, 180]]);
     expect(world.mission.phase).toBe('COMPLETE');
@@ -103,7 +105,7 @@ describe('mission progression', () => {
     expect(world.mission.phase).toBe('EXTRACT');
     expect(world.mission.exposure).toBeGreaterThan(0);
     world.player.x = extraction.x;
-    world.walls = [{ x: -60, y: -40, w: 10, h: 80 }];
+    world.walls = [{ x: (guard.x + extraction.x) / 2, y: -40, w: 1, h: 80 }];
     updateGuards(world, STEP);
     updateMission(world, STEP);
     expect(world.mission.exposure).toBe(0);
@@ -112,7 +114,7 @@ describe('mission progression', () => {
   });
 
   it('compromises the mission after two uninterrupted seconds in a spotted guard’s view', () => {
-    const guard = makeGuard({ state: 'SPOTTED', seesPlayer: true });
+    const guard = makeGuard({ state: 'ALERT', suspicion: 1, seesPlayer: true });
     const world = missionWorld({ guards: [guard] });
     for (let i = 0; i < 239; i++) updateMission(world, STEP);
     expect(missionEnded(world.mission)).toBe(false);

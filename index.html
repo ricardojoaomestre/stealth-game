@@ -20,10 +20,12 @@
         <span class="badge" id="coin-display">COIN: 3</span>
         <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
         <span class="badge" id="focus-status">AIM</span>
+        <span class="badge" id="alarm-status" data-tone="danger" role="status" hidden>ALARM ACTIVE</span>
       </div>
 
       <div class="actions" role="group" aria-label="Game actions">
-        <button type="button" class="pill" id="btn-takedown" hidden>TAKEDOWN (F)</button>
+        <button type="button" class="pill" id="btn-takedown" aria-label="Takedown (E)" hidden>TAKEDOWN</button>
+        <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel (F)" hidden>SABOTAGE</button>
         <button type="button" class="pill" id="btn-fire">FIRE</button>
         <button type="button" class="pill" id="btn-reload" aria-label="Reload (R)">RLD</button>
         <button type="button" class="pill" id="btn-coin" aria-label="Throw coin (G)">COIN (G)</button>
@@ -42,10 +44,12 @@
         <p><strong>Touch:</strong> Drag on the left to move; smaller tilts are quieter. Drag on the right to aim.
           Hold inside the ring to steady, then cross the dashed line to shoot. Release inside to cancel.
           In Quick-Tap mode, tap the right half to shoot and use FIRE when you want to shoot while holding aim.</p>
-        <p><strong>Takedown:</strong> Sneak into an unalerted guard’s blue rear arc. Tap TAKEDOWN or press F/E.
+        <p><strong>Takedown:</strong> Sneak into a guard’s blue rear arc. Tap TAKEDOWN or press E (or F away from alarm panels).
           Press R to reload.</p>
         <p><strong>Distraction:</strong> Press G or right-click to throw a coin. On touch, tap COIN to throw
           along your aim or facing direction. Guards who hear it will walk over to investigate.</p>
+        <p><strong>Security:</strong> Avoid or shoot cameras. Near an alarm panel, press F or SABOTAGE and
+          stay in reach until the hack completes. Stop guards before they finish activating a panel.</p>
         <p><strong>Mission:</strong> Hold still in the blue intel ring for 1.5 seconds, then reach green extraction.
           If spotted, break line of sight before the guards can capture you.</p>
         <div class="settings">

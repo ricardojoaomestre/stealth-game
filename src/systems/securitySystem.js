@@ -1,0 +1,222 @@
+import { GUARD, SECURITY } from '../config.js';
+import { clamp, hasLineOfSight, TAU } from '../core/math.js';
+import { drawVisionCone, visionSample } from '../core/vision.js';
+import { emitSound, showRipple } from './acoustics.js';
+import { alertGuard, rememberPlayerPosition } from './guardAwareness.js';
+import { guardRoute } from './guardNavigation.js';
+
+export const ALARM_LEVEL = { QUIET: 0, LOCAL: 1, FACILITY: 2 };
+const { camera: cameraConfig, panel: panelConfig } = SECURITY;
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const sweepAngle = ({ minAngle, maxAngle, phase }) =>
+  minAngle + (maxAngle - minAngle) * (1 - Math.cos(TAU * phase)) / 2;
+
+export function createSecurity(cameras = [], panels = []) {
+  return {
+    cameras: cameras.map(({ phase = 0, ...mount }) => {
+      const camera = { ...mount, phase, suspicion: 0, latched: false, disabled: false, sparks: 0 };
+      return { ...camera, angle: sweepAngle(camera) };
+    }),
+    panels: panels.map(panel => ({ ...panel, sabotaged: false })),
+    level: ALARM_LEVEL.QUIET,
+    lastKnownPosition: null,
+    sabotage: null,
+  };
+}
+
+export const facilityAlarmActive = ({ security }) => security?.level === ALARM_LEVEL.FACILITY;
+export const guardVisionHalfArc = world => GUARD.visionHalfArc * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
+export const canUseAlarm = (world, panel) => !panel.sabotaged && !facilityAlarmActive(world);
+
+function dispatch(guard, point) {
+  alertGuard(guard, point, 'dispatch', { redirect: true });
+}
+
+function pulseCamera(world, camera) {
+  const { security, player, mission } = world;
+  security.level = Math.max(security.level, ALARM_LEVEL.LOCAL);
+  rememberPlayerPosition(world, player);
+  if (mission) mission.metrics.detections++;
+  showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
+  for (const guard of world.guards) {
+    if (distance(camera, guard) <= cameraConfig.pulseRadius) dispatch(guard, player);
+  }
+}
+
+function updateCamera(world, camera, dt) {
+  if (camera.disabled) {
+    camera.sparks = Math.max(0, camera.sparks - dt);
+    return;
+  }
+  camera.phase = (camera.phase + dt / cameraConfig.sweepPeriod) % 1;
+  camera.angle = sweepAngle(camera);
+  const seesPlayer = visionSample(camera, world.player, world.walls, cameraConfig.range, cameraConfig.halfArc);
+  if (!seesPlayer) {
+    camera.suspicion = Math.max(0, camera.suspicion - cameraConfig.suspicionDecay * dt);
+    if (camera.suspicion <= 1e-9) camera.latched = false;
+    return;
+  }
+  camera.suspicion = Math.min(1, camera.suspicion + dt / cameraConfig.detectionTime);
+  if (camera.suspicion >= 1 - 1e-9) {
+    camera.suspicion = 1;
+    if (!camera.latched) {
+      camera.latched = true;
+      pulseCamera(world, camera);
+    } else {
+      rememberPlayerPosition(world, world.player);
+    }
+  }
+}
+
+export function disableCamera(world, camera) {
+  if (camera.disabled) return;
+  camera.disabled = true;
+  camera.suspicion = 0;
+  camera.latched = false;
+  camera.sparks = cameraConfig.sparkDuration;
+  emitSound(world, camera.x, camera.y, cameraConfig.shatterRadius, 'shatter');
+}
+
+export function findAlarmRun(world, guard) {
+  if (!guard.target) return null;
+  const threatDistance = distance(guard, guard.target);
+  let best = null;
+  let bestDistance = Infinity;
+  for (const panel of world.security?.panels ?? []) {
+    const panelDistance = distance(guard, panel);
+    if (!canUseAlarm(world, panel) || panelDistance > panelConfig.dispatchRange ||
+        panelDistance >= threatDistance || panelDistance >= bestDistance) continue;
+    const approach = {
+      x: panel.x + Math.cos(panel.angle) * panelConfig.standOff,
+      y: panel.y + Math.sin(panel.angle) * panelConfig.standOff,
+    };
+    const route = guardRoute(guard, approach, world.walls);
+    const end = route.at(-1);
+    if (!end || distance(end, approach) > 1e-6) continue;
+    best = { panel, route, elapsed: 0 };
+    bestDistance = panelDistance;
+  }
+  return best;
+}
+
+export function triggerFacilityAlarm(world, guard) {
+  if (!canUseAlarm(world, guard.alarmRun.panel)) return;
+  const { security } = world;
+  security.level = ALARM_LEVEL.FACILITY;
+  const point = security.lastKnownPosition ?? guard.target;
+  for (const responder of world.guards) {
+    responder.alarmRun = null;
+    dispatch(responder, point);
+  }
+}
+
+function inSabotageRange(world, panel) {
+  const { player, walls } = world;
+  return !panel.sabotaged && !player.lunge && distance(player, panel) <= panelConfig.sabotageRange &&
+    hasLineOfSight(player.x, player.y, panel.x, panel.y, walls);
+}
+
+export function sabotageCandidate(world) {
+  if (facilityAlarmActive(world)) return null;
+  let candidate = null;
+  for (const panel of world.security?.panels ?? []) {
+    if (inSabotageRange(world, panel) && (!candidate || distance(world.player, panel) < distance(world.player, candidate))) {
+      candidate = panel;
+    }
+  }
+  return candidate;
+}
+
+export function startSabotage(world) {
+  const panel = sabotageCandidate(world);
+  if (!panel) return false;
+  world.security.sabotage ??= { panel, elapsed: 0 };
+  return true;
+}
+
+export function updateSecurity(world, dt) {
+  const { security } = world;
+  if (!security) return;
+  const { sabotage } = security;
+  if (sabotage) {
+    if (!canUseAlarm(world, sabotage.panel) || !inSabotageRange(world, sabotage.panel)) {
+      security.sabotage = null;
+    } else {
+      sabotage.elapsed += dt;
+      if (sabotage.elapsed >= panelConfig.sabotageTime - 1e-9) {
+        sabotage.panel.sabotaged = true;
+        security.sabotage = null;
+      }
+    }
+  }
+  for (const camera of security.cameras) updateCamera(world, camera, dt);
+}
+
+export function drawSecurityCones(ctx, { security, walls }) {
+  for (const camera of security.cameras) {
+    if (camera.disabled) continue;
+    const color = camera.suspicion >= 1 ? '#fb71853b' : camera.suspicion > 0 ? '#fbbf2433' : '#22d3ee24';
+    drawVisionCone(ctx, camera, walls, cameraConfig.range, cameraConfig.halfArc, color);
+  }
+}
+
+function drawProgress(ctx, { x, y }, radius, fraction, color) {
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#09090bcc';
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, -Math.PI / 2, TAU * clamp(fraction, 0, 1) - Math.PI / 2);
+  ctx.stroke();
+}
+
+export function drawSecurityDevices(ctx, world, reducedMotion) {
+  ctx.save();
+  for (const camera of world.security.cameras) {
+    const { x, y, angle, disabled, sparks, suspicion } = camera;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-9, -6, 18, 12);
+    ctx.strokeStyle = disabled ? '#71717a' : suspicion >= 1 ? '#fb7185' : '#67e8f9';
+    ctx.strokeRect(-8, -5, 16, 10);
+    ctx.fillStyle = ctx.strokeStyle;
+    if (!disabled) ctx.fillRect(6, -3, 5, 6);
+    ctx.restore();
+    if (suspicion > 0) drawProgress(ctx, camera, 13, suspicion, suspicion >= 1 ? '#fb7185' : '#fde047');
+    if (sparks > 0 && !reducedMotion) {
+      const progress = 1 - sparks / cameraConfig.sparkDuration;
+      ctx.globalAlpha = 1 - progress;
+      ctx.fillStyle = '#bae6fd';
+      for (let i = 0; i < 6; i++) {
+        const direction = TAU * i / 6;
+        const radius = 8 + progress * (15 + i * 2);
+        ctx.fillRect(x + Math.cos(direction) * radius, y + Math.sin(direction) * radius, 2, 2);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  for (const panel of world.security.panels) {
+    ctx.save();
+    ctx.translate(panel.x, panel.y);
+    ctx.rotate(panel.angle);
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(-4, -10, 8, 20);
+    ctx.strokeStyle = panel.sabotaged ? '#71717a' : facilityAlarmActive(world) ? '#fb7185' : '#fbbf24';
+    ctx.strokeRect(-4, -10, 8, 20);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillRect(-1, -3, 3, 6);
+    ctx.restore();
+  }
+  for (const { alarmRun } of world.guards) {
+    if (alarmRun && !alarmRun.route.length && canUseAlarm(world, alarmRun.panel)) {
+      drawProgress(ctx, alarmRun.panel, 16, alarmRun.elapsed / panelConfig.activationTime, '#fb7185');
+    }
+  }
+  const { sabotage } = world.security;
+  if (sabotage) drawProgress(ctx, sabotage.panel, 21, sabotage.elapsed / panelConfig.sabotageTime, '#67e8f9');
+  ctx.restore();
+}

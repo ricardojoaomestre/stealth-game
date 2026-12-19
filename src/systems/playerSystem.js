@@ -1,21 +1,29 @@
-import { AIM, CQC, GUARD, MOVEMENT, SOUND, WEAPON } from '../config.js';
+import { AIM, CQC, GUARD, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
 import { addTrauma } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
   moveCircle, segmentAabbTime, segmentCircleTime,
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
-import { canTakedown, markSpotted, visibleGuards } from './guardAI.js';
+import { canTakedown, visibleGuards } from './guardAI.js';
+import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
+import { disableCamera } from './securitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
 
 export function resolveAim(world, input, movement, view) {
   const { player } = world;
   const visible = visibleGuards(world);
+  const cameras = (world.security?.cameras ?? [])
+    .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
+    .filter(({ camera, distance }) => !camera.disabled && distance <= AIM.range &&
+      hasLineOfSight(player.x, player.y, camera.x, camera.y, world.walls))
+    .sort((a, b) => a.distance - b.distance)
+    .map(({ camera }) => camera);
   const bearing = point => Math.atan2(point.y - player.y, point.x - player.x);
 
   if (input.kind === 'auto') {
-    const target = visible[0] ?? null;
+    const target = visible[0] ?? cameras[0] ?? null;
     if (target) return { angle: bearing(target), target, walking: false };
     const walking = movement.tilt > 0.1;
     return { angle: walking ? Math.atan2(movement.y, movement.x) : player.angle, target, walking };
@@ -27,11 +35,11 @@ export function resolveAim(world, input, movement, view) {
     : input.angle;
   let target = null;
   let nearestArc = AIM.assistArc;
-  for (const guard of visible) {
-    const offset = Math.abs(angleDiff(angle, bearing(guard)));
+  for (const candidate of [...visible, ...cameras]) {
+    const offset = Math.abs(angleDiff(angle, bearing(candidate)));
     if (offset >= nearestArc) continue;
     nearestArc = offset;
-    target = guard;
+    target = candidate;
   }
   // Smooth pull toward the target, falling off to zero at the edge of the assist arc.
   const locked = isLocked(player);
@@ -176,6 +184,7 @@ export function fireShot(world, angle, random = Math.random) {
   bullets.push({
     x: player.x,
     y: player.y,
+    origin: { x: player.x, y: player.y },
     vx: Math.cos(shotAngle) * profile.speed,
     vy: Math.sin(shotAngle) * profile.speed,
     lethal: isLocked(player),
@@ -223,15 +232,30 @@ export function updateBullets(world, dt) {
         impact = t;
       }
     }
+    let hitCamera = null;
+    for (const camera of world.security?.cameras ?? []) {
+      if (camera.disabled) continue;
+      const t = segmentCircleTime(bullet.x, bullet.y, x, y, camera.x, camera.y, SECURITY.camera.hitRadius);
+      if (t < impact) {
+        hitCamera = camera;
+        impact = t;
+      }
+    }
 
-    if (hit !== -1) {
+    if (hitCamera) {
+      disableCamera(world, hitCamera);
+    } else if (hit !== -1) {
       const guard = guards[hit];
       if (bullet.lethal) {
         leaveBody(world, hit, true);
       } else {
         guard.stun = GUARD.grazeStun;
         guard.seesPlayer = false;
-        markSpotted(guard, world);
+        guard.alarmRun = null;
+        const origin = bullet.origin ?? world.player;
+        alertGuard(guard, origin, 'loud', { redirect: true });
+        rememberPlayerPosition(world, origin);
+        recordDetection(world, guard);
         emitSound(world, guard.x, guard.y, SOUND.shout, 'shout');
       }
     } else if (impact !== Infinity) {

@@ -1,6 +1,6 @@
-import { GUARD, MOVEMENT, SOUND } from '../config.js';
+import { MOVEMENT, SOUND } from '../config.js';
 import { clamp, damp } from '../core/math.js';
-import { investigateDistraction, isUnalerted } from './guardAI.js';
+import { addSuspicion, isGuardActive, rememberPlayerPosition } from './guardAwareness.js';
 
 const COLORS = {
   step: '#facc15',
@@ -12,27 +12,31 @@ const COLORS = {
   shout: '#ef4444',
   suppressed: '#38bdf8',
   loud: '#ef4444',
+  shatter: '#93c5fd',
+  cameraAlert: '#fb7185',
 };
 
-export function emitSound(world, x, y, maxRadius, kind) {
+export function showRipple(world, x, y, maxRadius, kind) {
   world.ripples.push({ x, y, maxRadius, radius: SOUND.rippleStart, color: COLORS[kind] });
+}
+
+export function emitSound(world, x, y, maxRadius, kind) {
+  showRipple(world, x, y, maxRadius, kind);
+  const [edge, center] = SOUND.suspicion[kind];
+  const point = { x, y };
+  let heard = false;
   // Hearing uses the full radius at emission; the wave shows that radius diegetically.
   for (const guard of world.guards) {
-    if (guard.stun > 0 || guard.state === 'SPOTTED' || guard.state === 'ALERT' ||
-        world.player.lunge?.guard === guard) continue;
-    if (Math.hypot(guard.x - x, guard.y - y) > maxRadius) continue;
-    if (kind === 'coin') {
-      if (isUnalerted(guard)) investigateDistraction(guard, x, y, world.walls);
-      continue;
-    }
-    guard.distraction = null;
-    guard.pace = 0;
-    guard.alert = 1;
-    guard.state = 'INVESTIGATE';
-    guard.investigate = GUARD.investigateDuration;
-    guard.targetX = x;
-    guard.targetY = y;
+    if (!isGuardActive(guard, world.player)) continue;
+    const distance = Math.hypot(guard.x - x, guard.y - y);
+    if (distance > maxRadius) continue;
+    heard = true;
+    const gain = center + (edge - center) * distance / maxRadius;
+    // Breaking a camera draws an investigation; it is not itself a confirmed threat.
+    const increase = kind === 'shatter' ? Math.max(0, gain - guard.suspicion) : gain;
+    if (increase > 0) addSuspicion(guard, point, kind, increase);
   }
+  if (heard && kind === 'loud') rememberPlayerPosition(world, point);
 }
 
 export function createCoinAudio() {
