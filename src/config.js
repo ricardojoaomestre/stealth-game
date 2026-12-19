@@ -9,6 +9,7 @@ export const MOVEMENT = {
   driveFriction: 7,
   maxRunSpeed: 155,
   silentWalkCap: 78,
+  crouchSpeed: 45,
   aimWalkScale: 0.9,
 };
 
@@ -150,6 +151,7 @@ export const INPUT = {
   aimResponse: 1.35,
   minAimTurnScale: 0.35,
   deadzone: 0.12,
+  sprintThreshold: 0.82,
   outerRingFire: false,
   outerTrigger: 0.90,
   triggerHysteresis: 0.15,

@@ -15,10 +15,10 @@ function bindHud() {
   });
   const enqueue = vi.fn();
   createHud(root).bind(enqueue, { next() {}, replay() {} });
-  function fireEvent(type, fields) {
-    root.querySelector('#btn-fire').dispatchEvent(Object.assign(new Event(type), fields));
+  function buttonEvent(button, type, fields) {
+    root.querySelector(`#btn-${button}`).dispatchEvent(Object.assign(new Event(type), fields));
   }
-  return { enqueue, fireEvent };
+  return { enqueue, buttonEvent, fireEvent: (...args) => buttonEvent('fire', ...args) };
 }
 
 describe('FIRE pill', () => {
@@ -39,5 +39,24 @@ describe('FIRE pill', () => {
     fireEvent('pointerup', { pointerType: 'touch', clientX: 82, clientY: 35 });
     fireEvent('click', { detail: 1 });
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('touch action dock', () => {
+  it.each(['takedown', 'peek', 'crouch', 'reload'])('accepts a secondary touch for %s without firing twice', action => {
+    const { buttonEvent, enqueue } = bindHud();
+    buttonEvent(action, 'pointerup', { pointerType: 'touch', isPrimary: false, clientX: 50, clientY: 35 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(action);
+    buttonEvent(action, 'click', { pointerType: 'touch', detail: 1 });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts sabotage on touch press and keeps keyboard activation', () => {
+    const { buttonEvent, enqueue } = bindHud();
+    buttonEvent('sabotage', 'pointerdown', { pointerType: 'touch', isPrimary: false, button: 0 });
+    buttonEvent('sabotage', 'click', { pointerType: 'touch', detail: 1 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('sabotage');
+    buttonEvent('sabotage', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenCalledTimes(2);
   });
 });

@@ -7,6 +7,7 @@
   --top: max(var(--gutter), env(safe-area-inset-top));
   --left: max(var(--gutter), env(safe-area-inset-left));
   --right: max(var(--gutter), env(safe-area-inset-right));
+  --bottom: max(var(--gutter), env(safe-area-inset-bottom));
 }
 
 * { box-sizing: border-box; }
@@ -111,7 +112,7 @@ body {
 }
 .action-side { flex-wrap: wrap; }
 .action-side-start { justify-content: flex-end; }
-#btn-fire { justify-self: center; }
+.touch-action { display: none; }
 #menu-toggle { grid-area: menu; justify-self: end; }
 #mission-status { grid-area: objective; justify-self: start; margin: 0; white-space: normal; }
 
@@ -269,6 +270,34 @@ button:focus-visible, canvas:focus-visible, select:focus-visible, input:focus-vi
 @media (max-width: 800px) {
   .hud { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status menu" "actions actions" "objective objective"; }
   .actions { width: 100%; }
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  .hud-area { overflow: visible; }
+  .hud { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status menu" "objective objective"; }
+  .actions {
+    position: fixed;
+    inset: auto var(--right) var(--bottom) var(--left);
+    width: auto;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "primary . context" "primary . utility";
+    align-items: end;
+    pointer-events: none;
+  }
+  .action-primary {
+    grid-area: primary;
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 5px;
+  }
+  .touch-action { display: block; }
+  .touch-action[aria-pressed="true"] { border-color: #4ade80; background: #153b29; }
+  .actions .pill { min-width: 44px; touch-action: none; }
+  #btn-fire { grid-column: 1 / -1; min-height: 52px; }
+  .action-side { grid-area: utility; justify-content: flex-end; }
+  .action-side-start { grid-area: context; }
+  .aim-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .aim-setting button { min-height: 44px; white-space: normal; }
 }
 
 @media (max-width: 350px) {

@@ -1,4 +1,4 @@
-import { INPUT } from '../config.js';
+import { INPUT, MOVEMENT } from '../config.js';
 import { clamp } from './math.js';
 
 const KEY_ACTIONS = {
@@ -7,12 +7,14 @@ const KEY_ACTIONS = {
 };
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
+const walkZone = (INPUT.sprintThreshold - INPUT.deadzone) / (1 - INPUT.deadzone);
+const walkTilt = MOVEMENT.silentWalkCap / MOVEMENT.maxRunSpeed;
 
 function makeStick() {
   return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
 }
 
-export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
+export function createInput(canvas, { onPlayfieldPress } = {}) {
   const keys = new Set();
   const actions = [];
   const sticks = { move: makeStick(), aim: makeStick() };
@@ -65,7 +67,6 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
       const direction = aim ?? (usePointer ? getAim(now) : getStickAim());
       // The fixed step may consume a release-to-fire action after the hold has ended.
       actions.push(type === 'fire' ? { type, aim: direction, aiming: isAiming() } : { type, aim: direction });
-      if (type === 'throwCoin') onThrowGesture?.();
     } else {
       actions.push({ type });
     }
@@ -214,7 +215,14 @@ export function createInput(canvas, { onPlayfieldPress, onThrowGesture } = {}) {
     drainActions: () => actions.splice(0),
     getMovement() {
       const { move } = sticks;
-      if (move.id !== null) return { x: move.dx, y: move.dy, tilt: move.tilt, silent: false };
+      if (move.id !== null) {
+        // Reach silent walk speed at the dashed ring, then blend up to full sprint.
+        const silent = move.tilt <= walkZone;
+        const tilt = silent
+          ? walkTilt * move.tilt / walkZone
+          : walkTilt + (1 - walkTilt) * (move.tilt - walkZone) / (1 - walkZone);
+        return { x: move.dx, y: move.dy, tilt, silent };
+      }
       const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
       const y = Number(keys.has('KeyS')) - Number(keys.has('KeyW'));
       const magnitude = Math.hypot(x, y);

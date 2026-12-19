@@ -9,6 +9,13 @@ function badge(element, text, tone = '') {
   if (element.dataset.tone !== tone) element.dataset.tone = tone;
 }
 
+function pressed(button, active) {
+  const value = String(active);
+  if (button.getAttribute('aria-pressed') === value) return false;
+  button.setAttribute('aria-pressed', value);
+  return true;
+}
+
 function formatElapsed(seconds) {
   const whole = Math.floor(seconds + 1e-9);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
@@ -39,6 +46,8 @@ export function createHud(root = document) {
   const alarm = byId('alarm-status');
   const focus = byId('focus-status');
   const fire = byId('btn-fire');
+  const peek = byId('btn-peek');
+  const crouch = byId('btn-crouch');
   const coin = byId('btn-coin');
   const takedown = byId('btn-takedown');
   const sabotage = byId('btn-sabotage');
@@ -136,7 +145,12 @@ export function createHud(root = document) {
         select.focus({ preventScroll: true });
       });
       for (const [button, action] of [
-        [takedown, 'takedown'], [byId('btn-reload'), 'reload'], [outerRing, 'outerRingMode'],
+        [peek, 'peek'], [crouch, 'crouch'], [takedown, 'takedown'], [byId('btn-reload'), 'reload'],
+      ]) {
+        bindTap(button, () => enqueue(action));
+      }
+      for (const [button, action] of [
+        [outerRing, 'outerRingMode'],
         [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
@@ -147,7 +161,7 @@ export function createHud(root = document) {
       bindTap(fire, touch => enqueue('fire', { usePointer: !touch }));
       bindTap(coin, () => enqueue('throwCoin', { usePointer: false }));
     },
-    update(world, { aiming, quickTap, outerRingFire }, levels) {
+    update(world, { aiming, peeking, quickTap, outerRingFire }, levels) {
       const { player, guards, cqcCandidate, mission, security } = world;
       if (mission.elapsed >= 3 - 1e-9) intro.hidden = true;
       const locked = isLocked(player);
@@ -158,7 +172,8 @@ export function createHud(root = document) {
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
       badge(coins, `COIN: ${player.coins}`, player.coins === 0 ? 'warn' : '');
-      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : suspicious ? 'SUSPICIOUS' : loud ? 'LOUD' : 'SILENT',
+      badge(stealth, exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : suspicious ? 'SUSPICIOUS' :
+        loud ? 'LOUD' : player.crouched ? 'CROUCHED' : 'SILENT',
         exposed || alerted ? 'danger' : suspicious || loud ? 'warn' : 'safe');
       alarm.hidden = !facilityAlarmActive(world);
       if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
@@ -174,8 +189,10 @@ export function createHud(root = document) {
       badge(focus, locked ? 'LOCKED' : aiming ? `AIM ${Math.round(player.focus * 100)}%` : 'AIM',
         locked ? 'safe' : aiming ? 'warn' : '');
       fire.classList.toggle('ready', locked);
+      pressed(peek, peeking);
+      pressed(crouch, player.crouched);
       coin.disabled = player.coins === 0 || !!player.lunge;
-      takedown.hidden = !cqcCandidate;
+      takedown.hidden = missionEnded(mission) || !cqcCandidate;
       sabotage.hidden = missionEnded(mission) || !(security?.sabotage || sabotageCandidate(world));
       const progress = security?.sabotage ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
       const percent = `${progress}%`;
@@ -186,10 +203,7 @@ export function createHud(root = document) {
         [outerRing, 'Outer-Ring Fire', outerRingFire],
         [autoLock, 'Auto-Lock', player.autoLockEnabled],
       ]) {
-        const pressed = String(active);
-        if (button.getAttribute('aria-pressed') === pressed) continue;
-        button.setAttribute('aria-pressed', pressed);
-        button.textContent = `${label}: ${active ? 'ON' : 'OFF'}${key ? ` (${key})` : ''}`;
+        if (pressed(button, active)) button.textContent = `${label}: ${active ? 'ON' : 'OFF'}${key ? ` (${key})` : ''}`;
       }
       updateSummary(mission, levels);
     },

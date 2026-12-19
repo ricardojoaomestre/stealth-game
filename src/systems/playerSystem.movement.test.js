@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MOVEMENT } from '../config.js';
 import { makeWorld, STEP } from '../test/fixtures.js';
 import { updatePlayer } from './playerSystem.js';
 
@@ -41,6 +42,18 @@ describe('tactical movement', () => {
     step(world, { ...east, x: -1 });
     expect(world.player.vx).toBeCloseTo((before - 1300 * STEP) * Math.exp(-7 * STEP), 8);
     expect(world.player.vx).toBeGreaterThan(0);
+  });
+
+  it('crouches silently even at full stick extension and can run again after standing', () => {
+    const world = makeWorld();
+    world.player.crouched = true;
+    for (let i = 0; i < 120; i++) step(world, east);
+    expect(world.player.speed).toBe(MOVEMENT.crouchSpeed);
+    expect(world.ripples).toHaveLength(0);
+
+    world.player.crouched = false;
+    for (let i = 0; i < 120; i++) step(world, east);
+    expect(world.player.speed).toBe(MOVEMENT.maxRunSpeed);
   });
 
   it('moves without snapping to the walking direction for very small stick tilts', () => {

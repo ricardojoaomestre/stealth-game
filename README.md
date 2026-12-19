@@ -56,13 +56,14 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
-| Move | WASD; hold Shift to walk silently | Drag on the left half; use a small tilt to stay silent |
-| Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** at the top center to shoot; lifting the aim thumb cancels. |
-| Takedown | E, or F when no alarm panel is in reach | Tap **TAKEDOWN** when it appears |
-| Sabotage an alarm panel | Press F within 44px and stay in reach for 1.2 seconds | Tap **SABOTAGE** and stay in reach |
+| Move | WASD; hold Shift to walk silently | Drag on the left to walk silently. Push past the dashed ring to run. Tap **CROUCH** for a slower pace with no sprint. |
+| Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** at the lower left to shoot; lifting the aim thumb cancels. |
+| Peek around a corner | Stand by a corner and hold aim toward an opening | Face the opening and tap **PEEK** at the lower left, or hold aim toward it |
+| Takedown | E, or F when no alarm panel is in reach | Tap **TAKEDOWN** at the lower right when it appears |
+| Sabotage an alarm panel | Press F within 44px and stay in reach for 1.2 seconds | Tap **SABOTAGE** at the lower right and stay in reach |
 | Reload | R | Tap **RLD** |
 | Distraction | G or right-click throws toward the pointer; G with an idle pointer throws straight ahead | Tap **COIN** to throw along the right stick or, if idle, straight ahead |
-| Settings | Open **☰ Controls** for Auto-Lock. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **☰ Controls** |
+| Settings | Open **☰ Controls** for Auto-Lock. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **☰ Controls** for the suppressor and aim settings |
 
 On a phone, rotate to landscape to play. The game pauses in portrait, and compact viewports zoom out to show more of the map. Enable **Outer-Ring Fire** in **☰ Controls** to shoot by crossing the dashed stick ring, or **Quick-Tap** to shoot on a short tap. Both start off.
 

@@ -39,35 +39,6 @@ export function emitSound(world, x, y, maxRadius, kind) {
   if (heard && kind === 'loud') rememberPlayerPosition(world, point);
 }
 
-export function createCoinAudio() {
-  let context;
-  return {
-    unlock() {
-      const AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-      if (!AudioContext) return;
-      context ??= new AudioContext();
-      if (context.state !== 'running') context.resume().catch(() => {});
-    },
-    clink() {
-      if (context?.state !== 'running') return;
-      const now = context.currentTime;
-      for (const [frequency, volume, decay] of [[2370, 0.075, 0.13], [4150, 0.04, 0.07]]) {
-        const partial = context.createOscillator();
-        const gain = context.createGain();
-        partial.frequency.value = frequency;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(volume, now + 0.003);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + decay);
-        partial.connect(gain);
-        gain.connect(context.destination);
-        partial.onended = () => { partial.disconnect(); gain.disconnect(); };
-        partial.start(now);
-        partial.stop(now + decay);
-      }
-    },
-  };
-}
-
 export function updateFootsteps(world, dt) {
   const { player } = world;
   const { silentWalkCap, maxRunSpeed } = MOVEMENT;

@@ -3,7 +3,8 @@ import { cameraView, resizeCamera, updateCamera } from './core/camera.js';
 import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
-import { createCoinAudio, updateRipples } from './systems/acoustics.js';
+import { updateRipples } from './systems/acoustics.js';
+import { createGameAudio } from './systems/audio.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
 import { createLevelManager } from './systems/levelManager.js';
@@ -21,8 +22,14 @@ const canvas = document.querySelector('#game');
 const shell = document.querySelector('#game-shell');
 const ctx = canvas.getContext('2d');
 const hud = createHud();
-const coinAudio = createCoinAudio();
-const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer, onThrowGesture: coinAudio.unlock });
+const audio = createGameAudio();
+const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer });
+// Unlock during a gesture, before the simulation consumes an action on the next tick.
+window.addEventListener('pointerdown', event => { if (event.pointerType === 'mouse') audio.unlock(); }, true);
+window.addEventListener('pointerup', audio.unlock, true);
+window.addEventListener('touchend', audio.unlock, { capture: true, passive: true });
+window.addEventListener('keydown', audio.unlock, true);
+window.addEventListener('click', audio.unlock, true);
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
 const coarsePortrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
@@ -31,6 +38,7 @@ const levels = createLevelManager(viewport);
 let world = levels.world;
 let view = cameraView(world.camera, motion.matches);
 let rotationRequired = false;
+let peeking = false;
 let last = null;
 let accumulator = 0;
 
@@ -50,6 +58,7 @@ function syncRotationPause() {
 function showLevel(focus = true) {
   world = levels.world;
   view = cameraView(world.camera, motion.matches);
+  peeking = false;
   input.reset();
   hud.showLevel(levels, focus);
 }
@@ -102,6 +111,12 @@ function tick(now, dt) {
       case 'suppressor':
         world.player.suppressed = !world.player.suppressed;
         break;
+      case 'crouch':
+        world.player.crouched = !world.player.crouched;
+        break;
+      case 'peek':
+        peeking = !peeking;
+        break;
       case 'reload':
         reload(world);
         break;
@@ -120,7 +135,7 @@ function tick(now, dt) {
       case 'fire': {
         // Use the gesture's direction at trigger time, including a fast flick across the ring.
         const { angle } = resolveAim(world, action.aim, view, action.aiming);
-        fireShot(world, angle);
+        audio.shot(fireShot(world, angle));
         break;
       }
     }
@@ -131,13 +146,13 @@ function tick(now, dt) {
   const movement = input.getMovement();
   updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
   updateBullets(world, dt);
-  updateDistractions(world, dt, coinAudio.clink);
+  updateDistractions(world, dt, audio.clink);
   updateSecurity(world, dt);
   updateGuards(world, dt);
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   const cameraAiming = aiming && !world.player.lunge;
-  const peek = cameraAiming ? cornerPeek(world.player, world.walls) : null;
+  const peek = !world.player.lunge && (cameraAiming || peeking) ? cornerPeek(world.player, world.walls) : null;
   updateCamera(world.camera, world.player, viewport, cameraAiming, dt, peek, world.walls);
   updateMission(world, dt, movement.tilt > 0);
   if (missionEnded(world.mission)) {
@@ -260,6 +275,7 @@ function drawPlayer(player, showCone) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
   }
+  if (player.crouched) ctx.scale(1, 0.78);
   ring(0, 0, player.radius, null, 0, '#3b82f6');
   ctx.fillStyle = '#e4e4e7';
   ctx.fillRect(player.radius - 2, -3, 10, 6);
@@ -270,13 +286,13 @@ function drawPlayer(player, showCone) {
   ctx.restore();
 }
 
-function drawStick(stick, color, r, triggerRing = false) {
+function drawStick(stick, color, r, threshold, highlight) {
   if (stick.id === null) return;
   ring(stick.x, stick.y, r, 'rgba(255,255,255,0.22)', 2);
-  if (triggerRing) {
-    const armed = stick.magnitude >= INPUT.outerTrigger;
+  if (threshold) {
+    const active = stick.magnitude >= threshold;
     ctx.setLineDash([6, 4]);
-    ring(stick.x, stick.y, r * INPUT.outerTrigger, armed ? '#ef4444' : 'rgba(239, 68, 68, 0.55)', armed ? 3.5 : 2);
+    ring(stick.x, stick.y, r * threshold, active ? highlight : `${highlight}88`, active ? 3.5 : 2);
     ctx.setLineDash([]);
   }
   ring(stick.x + stick.dx * r * stick.magnitude, stick.y + stick.dy * r * stick.magnitude, 18, null, 0, color);
@@ -352,9 +368,9 @@ function render(now) {
   ctx.restore();
 
   drawMissionBearing(ctx, world, view, viewport, hud.height());
-  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius);
-  drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire);
-  hud.update(world, { aiming, quickTap: input.quickTap, outerRingFire: input.outerRingFire }, levels);
+  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, !player.crouched && INPUT.sprintThreshold, '#7dd3fc');
+  drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
+  hud.update(world, { aiming, peeking, quickTap: input.quickTap, outerRingFire: input.outerRingFire }, levels);
 }
 
 document.addEventListener('visibilitychange', () => {

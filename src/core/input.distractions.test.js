@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { INPUT } from '../config.js';
+import { INPUT, MOVEMENT } from '../config.js';
+import { updatePlayer } from '../systems/playerSystem.js';
+import { makeWorld, STEP } from '../test/fixtures.js';
 import { createInput } from './input.js';
 
 function dispatch(target, type, fields) {
@@ -104,6 +106,30 @@ describe('playfield input', () => {
     dispatch(canvas, 'pointercancel', touch);
     expect(input.drainActions()).toEqual([]);
     expect(input.isAiming()).toBe(false);
+  });
+
+  it('walks silently through the inner movement ring and only sprints past it', () => {
+    const world = makeWorld();
+    const touch = { pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 120 };
+    const drag = magnitude => {
+      dispatch(canvas, 'pointermove', { ...touch, clientX: touch.clientX + INPUT.stickRadius * magnitude });
+      return input.getMovement();
+    };
+    const walk = movement => {
+      for (let i = 0; i < 120; i++) updatePlayer(world, { movement, aiming: false, aim: { kind: 'auto' } }, STEP);
+      return world.player.speed;
+    };
+    dispatch(canvas, 'pointerdown', touch);
+    expect(drag(INPUT.deadzone * 0.5).tilt).toBe(0);
+    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.silentWalkCap);
+    expect(world.ripples).toHaveLength(0);
+    expect(input.getMovement().silent).toBe(true);
+
+    expect(walk(drag(1))).toBe(MOVEMENT.maxRunSpeed);
+    expect(world.ripples.length).toBeGreaterThan(0);
+    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.silentWalkCap);
+    dispatch(canvas, 'pointercancel', touch);
+    expect(input.getMovement().tilt).toBe(0);
   });
 
   it('records whether aim was held when firing, including releases before the next tick', () => {

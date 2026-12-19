@@ -57,6 +57,7 @@ function movePlayer(world, movement, aiming, dt) {
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
     MOVEMENT.maxRunSpeed * (tilt || 1),
+    player.crouched ? MOVEMENT.crouchSpeed : Infinity,
     silent ? MOVEMENT.silentWalkCap : Infinity,
     aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
   );
@@ -176,7 +177,7 @@ export function fireShot(world, angle, random = Math.random) {
   if (player.ammo === 0) {
     player.fireCooldown = WEAPON.dryCooldown;
     emitSound(world, player.x, player.y, SOUND.dry, 'dry');
-    return;
+    return 'dry';
   }
 
   const profile = player.suppressed ? WEAPON.suppressed : WEAPON.loud;
@@ -202,7 +203,9 @@ export function fireShot(world, angle, random = Math.random) {
   player.focus = 0;
   player.bloom = Math.min(WEAPON.maxBloom, player.bloom + profile.bloom);
   addTrauma(camera, profile.trauma);
-  emitSound(world, player.x, player.y, profile.sound, player.suppressed ? 'suppressed' : 'loud');
+  const sound = player.suppressed ? 'suppressed' : 'loud';
+  emitSound(world, player.x, player.y, profile.sound, sound);
+  return sound;
 }
 
 function leaveBody(world, index, lethal) {

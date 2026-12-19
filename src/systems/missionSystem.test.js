@@ -201,15 +201,21 @@ describe('mission metrics', () => {
   it('counts live rounds and bullet kills, not blocked triggers or dry fires', () => {
     const guard = makeGuard({ x: 100 });
     const world = missionWorld({ player: makePlayer({ focus: 1 }), guards: [guard] });
-    fireShot(world, 0, () => 0.5);
-    fireShot(world, 0, () => 0.5);
+    expect(fireShot(world, 0, () => 0.5)).toBe('suppressed');
+    expect(fireShot(world, 0, () => 0.5)).toBeUndefined();
     updateBullets(world, 0.2);
     Object.assign(world.player, { ammo: 0, fireCooldown: 0 });
-    fireShot(world, 0);
+    expect(fireShot(world, 0)).toBe('dry');
     expect(world.bodies).toMatchObject([{ x: 100, lethal: true }]);
     expect(world.guards).toHaveLength(0);
     expect(world.mission.metrics).toEqual({ detections: 0, kills: 1, shotsFired: 1, takedowns: 0, alarms: 0 });
     expect(stealthRating(world.mission.metrics)).toBe('SHADOW');
+  });
+
+  it('reports the unsuppressed sound after the suppressor is switched off', () => {
+    const world = missionWorld({ player: makePlayer({ suppressed: false }) });
+    expect(fireShot(world, 0, () => 0.5)).toBe('loud');
+    expect(world.mission.metrics.shotsFired).toBe(1);
   });
 
   it('counts completed nonlethal takedowns and creates an unconscious body without losing GHOST', () => {
