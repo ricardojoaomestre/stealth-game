@@ -25,9 +25,12 @@ export function createLevelManager(viewport, { storage } = {}) {
   }
 
   let sandbox = false;
+  // Training starts a new save, but older saves and players who skip training
+  // can still begin/resume the numbered campaign.
   const unlocked = (level, index) =>
-    sandbox || index === 0 || progress.has(level.id) || progress.has(LEVELS[index - 1].id);
-  let current = LEVELS.find((level, index) => unlocked(level, index) && !progress.has(level.id)) ?? LEVELS.at(-1);
+    sandbox || index <= 1 || progress.has(level.id) || progress.has(LEVELS[index - 1].id);
+  let current = progress.size === 0 ? LEVELS[0] :
+    LEVELS.find((level, index) => index > 0 && unlocked(level, index) && !progress.has(level.id)) ?? LEVELS.at(-1);
   let world = createScenario(viewport, { level: current });
 
   function start(level) {

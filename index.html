@@ -20,6 +20,9 @@
           <span class="badge" id="ammo-display">AMMO 6/12</span>
           <span class="badge" id="coin-display">COIN 3</span>
           <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
+          <span class="badge keycard" id="card-yellow" hidden>YELLOW KEY</span>
+          <span class="badge keycard" id="card-red" hidden>RED KEY</span>
+          <span class="badge keycard" id="card-cyan" hidden>CYAN KEY</span>
         </div>
 
         <button type="button" class="pill" id="menu-toggle" aria-label="Controls" aria-controls="controls-drawer" aria-expanded="false">
@@ -49,10 +52,10 @@
         <span class="keybind" id="key-coin"><kbd>G</kbd> Coin</span>
         <span class="keybind" id="key-reload" aria-disabled="true"><kbd>R</kbd> Reload</span>
         <span class="keybind" id="key-peek" aria-disabled="true"><kbd>E</kbd> Hold to Peek</span>
-        <span class="keybind" id="key-takedown" hidden><kbd>X</kbd> Takedown</span>
+        <span class="keybind" id="key-takedown" hidden><kbd>F / X</kbd> Takedown</span>
         <span class="keybind" id="key-sabotage" hidden><kbd>F</kbd> Sabotage</span>
         <span class="keybind" id="key-hack" hidden><kbd>C</kbd> Hack</span>
-        <span class="keybind" id="key-open" hidden><kbd>C</kbd> Open</span>
+        <span class="keybind" id="key-open" hidden><kbd id="open-key">F</kbd> <span id="open-label">OPEN</span></span>
         <span class="badge" id="focus-status" hidden></span>
         <span class="badge" id="alert-status" role="status" hidden></span>
       </div>
@@ -60,6 +63,10 @@
         <aside id="mission-intro" role="status" hidden>
           <p id="intro-code"></p>
           <p id="intro-briefing"></p>
+        </aside>
+        <aside id="tutorial-guide" role="status" aria-atomic="true" hidden>
+          <p id="tutorial-step"></p>
+          <p id="tutorial-instruction"></p>
         </aside>
         <section id="controls-drawer" aria-labelledby="controls-title" hidden>
           <h1 id="controls-title">Controls</h1>
@@ -75,10 +82,12 @@
             <label class="sandbox-option"><input id="sandbox-unlock" type="checkbox"> Sandbox Unlock All</label>
           </div>
           <p><strong>Desktop:</strong> WASD walks; Shift runs. Hold left-click or Space to steady, then release to fire.
-            Hold E to peek from cover. G or right-click throws a coin.</p>
+            Hold E to peek from cover. G or right-click throws a coin. F interacts with doors, panels,
+            and guards you can take down.</p>
           <p><strong>Touch:</strong> Drag left to move; push beyond the ring to run. Aim on the right, then tap FIRE or
             COIN on the left. Hold PEEK by a corner.</p>
-          <p><strong>Mission:</strong> Hold still in the objective rings, then reach green extraction. Break sight if spotted.</p>
+          <p><strong>Mission:</strong> Walk over keycards to collect them. Hold still in objective rings,
+            then reach green extraction. Break sight if spotted.</p>
           <div class="settings">
             <button type="button" id="btn-reset">Replay mission (T)</button>
           </div>

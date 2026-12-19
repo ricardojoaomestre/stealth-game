@@ -1,5 +1,6 @@
 import { worldToScreen } from '../core/camera.js';
 import { hasLineOfSight, TAU } from '../core/math.js';
+import { solidObstacles } from './doorSystem.js';
 import { hasAlertSight } from './guardAwareness.js';
 
 const OBJECTIVE_RADIUS = 40;
@@ -32,6 +33,7 @@ const isAvailable = (mission, objective) =>
   !objective.completed && objective.requires.every(id => mission.completed.has(id));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const objectiveColor = objective => objective.type === 'SABOTAGE' ? '#fde68a' : '#7dd3fc';
+const actionObjective = objective => objective.type === 'DOOR' || objective.type === 'KEYCARD';
 
 function nearestObjective(mission, player, accepts = () => true) {
   let nearest = null;
@@ -49,9 +51,11 @@ function isInside(player, point, walls) {
     hasLineOfSight(player.x, player.y, point.x, point.y, walls);
 }
 
-export function objectiveInReach({ mission, player, walls }) {
+export function objectiveInReach(world) {
+  const { mission, player } = world;
   if (mission.phase !== 'OBJECTIVES' || player.lunge) return null;
-  return nearestObjective(mission, player, point => isInside(player, point, walls));
+  const walls = solidObstacles(world);
+  return nearestObjective(mission, player, point => !actionObjective(point) && isInside(player, point, walls));
 }
 
 export function startObjectiveInteraction(world, moving, type) {
@@ -77,6 +81,23 @@ export function updateMission(world, dt, moving = false) {
   }
 
   if (mission.phase === 'OBJECTIVES') {
+    function complete(target) {
+      target.completed = true;
+      mission.completed.add(target.id);
+      for (let i = walls.length - 1; i >= 0; i--) {
+        if (walls[i].opensAfter === target.id) walls.splice(i, 1);
+      }
+      for (const door of world.doors ?? []) {
+        if (door.opensAfter === target.id) door.locked = false;
+      }
+      if (mission.completed.size === mission.objectives.length) mission.phase = 'EXTRACT';
+    }
+
+    for (const objective of mission.objectives) {
+      if (!isAvailable(mission, objective)) continue;
+      if (objective.type === 'DOOR' && world.doors?.some(door => door.id === objective.doorId && door.playerOpened) ||
+          objective.type === 'KEYCARD' && player.keycards?.has(objective.keyColor)) complete(objective);
+    }
     const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
     const target = settled && objectiveInReach(world);
     for (const objective of mission.objectives) {
@@ -86,15 +107,11 @@ export function updateMission(world, dt, moving = false) {
       target.progress += dt;
       if (target.progress >= target.holdTime - EPSILON) {
         target.progress = target.holdTime;
-        target.completed = true;
-        mission.completed.add(target.id);
-        for (let i = walls.length - 1; i >= 0; i--) {
-          if (walls[i].opensAfter === target.id) walls.splice(i, 1);
-        }
-        if (mission.completed.size === mission.objectives.length) mission.phase = 'EXTRACT';
+        complete(target);
       }
     }
-  } else if (isInside(player, mission.extraction, walls)) {
+  } else if ((!world.tutorial || world.tutorial.finalShot) &&
+      isInside(player, mission.extraction, solidObstacles(world))) {
     mission.phase = 'COMPLETE';
   }
 }
@@ -138,15 +155,16 @@ export function drawMission(ctx, mission, reducedMotion) {
   }
   for (const objective of objectives) {
     if (!isAvailable(mission, objective)) continue;
-    drawMarker(ctx, objective, objective.type === 'SABOTAGE' ? 'HACK' : 'INTEL',
-      objectiveColor(objective), objective.progress / objective.holdTime);
+    const label = { SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[objective.type] ?? 'INTEL';
+    drawMarker(ctx, objective, label, objectiveColor(objective), actionObjective(objective) ? 0 :
+      objective.progress / objective.holdTime);
   }
   ctx.restore();
 }
 
 export function drawMissionBearing(ctx, world, view, { width, height }, hudHeight) {
   const { mission, player } = world;
-  if (missionEnded(mission)) return;
+  if (missionEnded(mission) || (world.tutorial && !world.tutorial.finalShot)) return;
   const extracting = mission.phase === 'EXTRACT';
   const target = extracting ? mission.extraction : currentObjective(world);
   if (!target) return;

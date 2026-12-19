@@ -14,7 +14,7 @@ function makeStick() {
   return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
 }
 
-export function createInput(canvas, { onPlayfieldPress } = {}) {
+export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
   const keys = new Set();
   const actions = [];
   const sticks = { move: makeStick(), aim: makeStick() };
@@ -23,6 +23,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
   let quickTap = false;
   let triggerBlocked = false;
   let peekHeld = false;
+  let usingTouch = touch;
 
   function localPoint(event) {
     const rect = canvas.getBoundingClientRect();
@@ -99,6 +100,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     const point = localPoint(event);
     const now = performance.now();
     if (event.pointerType !== 'touch') {
+      if (point.x !== mouse.x || point.y !== mouse.y) usingTouch = false;
       updateMouse(point, now);
       return;
     }
@@ -162,6 +164,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     } else if (!action && code !== 'KeyE' && !MOVE_KEYS.includes(code)) {
       return;
     }
+    usingTouch = false;
     if (event.repeat || keys.has(code)) return;
     keys.add(code);
     if (action) enqueue(action);
@@ -175,6 +178,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     keys.delete(event.code);
   });
 
+  window.addEventListener('pointerdown', event => { usingTouch = event.pointerType === 'touch'; }, true);
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', event => endPointer(event, false));
@@ -200,6 +204,7 @@ export function createInput(canvas, { onPlayfieldPress } = {}) {
     sticks,
     enqueue,
     getAim,
+    get usingTouch() { return usingTouch; },
     reset,
     isAiming,
     isPeeking: () => keys.has('KeyE') || peekHeld,

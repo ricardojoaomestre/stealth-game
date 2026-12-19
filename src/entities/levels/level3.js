@@ -32,9 +32,14 @@ export default {
     { x: 1090, y: 507, w: 115, h: 32 },
     { x: 1005, y: 765, w: 165, h: 18 },
   ],
+  doors: [
+    { id: 'command-entry', x: 470, y: 270, w: 24, h: 120, hinge: 'top' },
+    { id: 'command-quarters', x: 280, y: 440, w: 100, h: 24, hinge: 'left' },
+    { id: 'command-aisle', x: 700, y: 440, w: 110, h: 24, hinge: 'left' },
+  ],
   guards: [
     {
-      x: 350, y: 390, visionRange: 230, visionHalfAngle: 0.47,
+      x: 350, y: 390, visionRange: 355, visionHalfAngle: 0.47,
       waypoints: [
         { x: 350, y: 390, wait: 0.65 }, { x: 350, y: 535, wait: 0.65 },
         { x: 415, y: 535, wait: 0.6 }, { x: 415, y: 655, wait: 0.8 },
@@ -43,14 +48,14 @@ export default {
       ],
     },
     {
-      x: 544, y: 371, visionRange: 240, visionHalfAngle: 0.49,
+      x: 544, y: 371, visionRange: 365, visionHalfAngle: 0.49,
       waypoints: [
         { x: 544, y: 371, wait: 0.55 }, { x: 802, y: 371, wait: 0.7 },
         { x: 802, y: 255, wait: 0.8 }, { x: 544, y: 255, wait: 0.65 },
       ],
     },
     {
-      x: 850, y: 586, visionRange: 245, visionHalfAngle: 0.49,
+      x: 850, y: 586, visionRange: 375, visionHalfAngle: 0.49,
       waypoints: [
         { x: 850, y: 586, wait: 0.9 }, { x: 752, y: 586, wait: 0.65 },
         { x: 752, y: 405, wait: 0.7 }, { x: 752, y: 668, wait: 0.6 },
@@ -58,7 +63,7 @@ export default {
       ],
     },
     {
-      x: 1190, y: 562, visionRange: 255, visionHalfAngle: 0.51,
+      x: 1190, y: 562, visionRange: 380, visionHalfAngle: 0.51,
       waypoints: [
         { x: 1190, y: 562, wait: 0.6 }, { x: 1078, y: 562, wait: 0.75 },
         { x: 1078, y: 747, wait: 0.95 }, { x: 1190, y: 747, wait: 0.7 },
@@ -66,8 +71,8 @@ export default {
     },
   ],
   cameras: [
-    { x: 888, y: 415, minAngle: 2.85, maxAngle: 4.5, range: 270, phase: 0.17 },
-    { x: 935, y: 420, minAngle: 0.13, maxAngle: 1.65, range: 250, phase: 0.57 },
+    { x: 888, y: 415, minAngle: 2.85, maxAngle: 4.5, phase: 0.17 },
+    { x: 935, y: 420, minAngle: 0.13, maxAngle: 1.65, phase: 0.57 },
   ],
   alarmPanels: [
     { x: 499, y: 402, wallSide: 'east' },

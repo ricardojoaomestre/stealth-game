@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CQC } from '../config.js';
 import { isCirclePathClear } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
-import { LEVELS } from '../entities/levels/index.js';
+import { getLevel } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
+import { doorCandidate, interactDoor, updateDoors } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
 import { createMission, missionEnded, startObjectiveInteraction, stealthRating, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
@@ -11,40 +12,43 @@ import { facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './sec
 
 const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
+const perimeter = getLevel('perimeter-breach');
+const surveillance = getLevel('surveillance-wing');
+const commandVault = getLevel('command-vault');
 const missionWorld = (overrides = {}) => makeWorld({ mission: createMission([intel], extraction), ...overrides });
 
 describe('mission progression', () => {
   // Delays are fixed-step waits that let the live patrols and cameras pass.
   it.each([
     {
-      level: LEVELS[0], hold: 240,
+      level: perimeter, hold: 240,
       outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 840]],
       inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
     },
     {
-      level: LEVELS[1], hold: 360,
+      level: surveillance, hold: 240,
       outbound: [
-        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 360],
-        [818, 639], [1047, 621, 1500], [1035, 537, 1680], [1027, 441], [1020, 380, 120],
-        [1080, 342, 90], [1080, 234], [1080, 132], [1004, 132],
+        [275, 285], [275, 468], [360, 488, 90], [360, 621], [473, 621], [680, 618, 180],
+        [818, 639, 90], [1047, 621], [1035, 537], [1027, 441], [1020, 380, 90],
+        [1080, 342], [1080, 234], [1080, 132], [1004, 132],
       ],
       inbound: [
-        [1080, 132], [1080, 234], [1080, 342], [1020, 380], [1027, 441], [1035, 537],
-        [1047, 621], [818, 639], [680, 618], [473, 621], [360, 621], [360, 488],
+        [1080, 132, 1440], [1080, 234], [1080, 342], [1020, 380, 180], [1027, 441], [1035, 537],
+        [1047, 621, 90], [818, 639, 1080], [680, 618], [473, 621], [360, 621], [360, 488],
         [275, 468], [275, 285], [185, 285], [185, 180],
       ],
     },
     {
-      level: LEVELS[2], hold: 245,
+      level: commandVault, hold: 245,
       outbound: [
-        [540, 326], [540, 145], [828, 149, 1080], [540, 145, 300], // Hack the terminal.
-        [540, 326, 1680], [333, 358, 240], [333, 504, 420], [451, 504],
-        [451, 665], [661, 666], [666, 586], [951, 586, 600], // Enter via the service route.
-        [950, 744], [1208, 705, 720],
+        [540, 326], [540, 145, 90], [828, 149, 1530], [540, 145, 275], // Hack the terminal.
+        [540, 326, 3150], [333, 358], [333, 504, 1350], [451, 504],
+        [451, 665, 450], [661, 666], [666, 586], [951, 586, 450], // Enter via the service route.
+        [950, 744], [1208, 705, 90],
       ],
       inbound: [
-        [1208, 806], [950, 806], [949, 586, 1200], [663, 586], [661, 684], [565, 684], [424, 666, 600],
-        [415, 502], [332, 504], [333, 358], [168, 327], [160, 165],
+        [950, 744], [949, 586], [663, 586], [661, 684, 450], [565, 684], [424, 666, 90],
+        [415, 502], [332, 504, 540], [333, 358, 180], [168, 327], [160, 165],
       ],
     },
   ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound }) => {
@@ -53,6 +57,7 @@ describe('mission progression', () => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
       updateSecurity(world, STEP);
       updateGuards(world, STEP);
+      updateDoors(world, STEP);
       updateMission(world, STEP, tilt > 0);
     };
     const wait = frames => { for (let i = 0; i < frames; i++) tick(); };
@@ -65,9 +70,13 @@ describe('mission progression', () => {
           const dy = y - world.player.y;
           const distance = Math.hypot(dx, dy);
           if (distance < 5) { reached = true; break; }
+          const door = doorCandidate(world);
+          if (door && !door.isOpen && !isCirclePathClear(world.player.x, world.player.y, x, y, world.player.radius, [door])) {
+            interactDoor(world, door);
+          }
           tick(dx / distance, dy / distance, Math.min(1, distance / 20));
         }
-        expect(reached, `reached (${x}, ${y})`).toBe(true);
+        expect(reached, `reached (${x}, ${y}) at ${world.mission.elapsed.toFixed(2)}s`).toBe(true);
       }
     };
     walk(outbound);
@@ -156,7 +165,7 @@ describe('mission progression', () => {
   });
 
   it('requires the terminal hack to open the physical vault door and activate the drive', () => {
-    const world = createScenario({ width: 390, height: 844 }, { level: LEVELS[2] });
+    const world = createScenario({ width: 390, height: 844 }, { level: commandVault });
     const { mission, player, walls } = world;
     const [terminal, drive] = mission.objectives;
     const doorPassable = () => isCirclePathClear(860, 586, 955, 586, player.radius, walls);
@@ -206,7 +215,7 @@ describe('mission progression', () => {
   });
 
   it('keeps the mission active when a facility alarm dispatches guards without a sighting', () => {
-    const world = createScenario({ width: 800, height: 600 }, { level: LEVELS[0] });
+    const world = createScenario({ width: 800, height: 600 }, { level: perimeter });
     const [guard] = world.guards;
     guard.alarmRun = { panel: world.security.panels[0] };
     guard.target = { x: world.player.x, y: world.player.y };
@@ -258,12 +267,12 @@ describe('mission metrics', () => {
 
   it('creates a fresh mission, body list, and patrol routes on replay', () => {
     const viewport = { width: 800, height: 600 };
-    const world = createScenario(viewport);
+    const world = createScenario(viewport, { level: perimeter });
     world.mission.phase = 'COMPROMISED';
     world.mission.metrics.shotsFired = 4;
     world.bodies.push({ x: 200, y: 200 });
     world.guards[0].waypoints[0].wait = -1;
-    const replay = createScenario(viewport);
+    const replay = createScenario(viewport, { level: perimeter });
     expect(replay.mission).toMatchObject({ phase: 'OBJECTIVES', elapsed: 0, objectives: [{ progress: 0 }] });
     expect(replay.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 });
     expect(replay.bodies).toEqual([]);

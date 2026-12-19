@@ -1,4 +1,5 @@
 const radians = degrees => degrees * Math.PI / 180;
+const silentWalkCap = 88;
 
 export const LOOP = { step: 1 / 120, maxFrame: 0.05 };
 
@@ -7,7 +8,8 @@ export const MOVEMENT = {
   acceleration: 1300,
   friction: 15,
   driveFriction: 7,
-  defaultWalkSpeed: 88,
+  silentWalkCap,
+  defaultWalkSpeed: silentWalkCap,
   maxRunSpeed: 175,
   aimWalkScale: 0.9,
 };
@@ -32,6 +34,10 @@ export const WEAPON = {
   magazine: 6,
   reserve: 12,
   bulletLife: 1.2,
+  falloffStart: 320,
+  lethalRange: 340,
+  maxRange: 440,
+  falloffSpread: 0.46,
   dryCooldown: 0.2,
   spread: 0.38,
   maxBloom: 0.35,
@@ -60,7 +66,7 @@ export const CQC = {
 export const GUARD = {
   radius: 16,
   hitRadius: 18,
-  visionRange: 240,
+  visionRange: 360,
   visionHalfArc: 0.48,
   closeDetectionTime: 0.55,
   edgeDetectionTime: 1.2,
@@ -90,7 +96,7 @@ export const GUARD = {
 export const SECURITY = {
   alarmVisionScale: 1.2,
   camera: {
-    range: 235,
+    range: 380,
     halfArc: radians(24),
     detectionTime: 0.8,
     suspicionDecay: 0.8,
@@ -114,6 +120,8 @@ export const SECURITY = {
     standOff: 20,
   },
 };
+
+export const DOOR = { reach: 48, noiseRadius: 140, closeDelay: 2.5, swingTime: 0.24, pickupRadius: 30 };
 
 export const SOUND = {
   scuffle: 45,
@@ -142,6 +150,7 @@ export const SOUND = {
     suppressed: [0.48, 0.73],
     loud: [1, 1],
     shatter: [0.45, 0.65],
+    door: [0.45, 0.65],
   },
 };
 
@@ -168,10 +177,11 @@ export const CAMERA = {
 
 export const VISIBILITY = {
   clearRadius: 260,
-  shadowRadius: 520,
+  forwardRange: 440,
+  halfArc: radians(135 / 2),
   peekCornerDistance: 42,
   peekOffset: 26,
-  peripheralRadius: 55,
+  peripheralRadius: 110,
   shadowRgb: '8, 8, 12',
-  shadowOpacity: 0.88,
+  shadowOpacity: 0.67,
 };

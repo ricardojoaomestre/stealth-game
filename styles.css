@@ -121,6 +121,9 @@ body {
 .badge[data-tone="safe"] { color: #86efac; }
 .badge[data-tone="warn"] { color: #fde047; }
 .badge[data-tone="danger"] { color: #fca5a5; }
+#card-yellow { color: #fde047; border-color: #a28d34; }
+#card-red { color: #fb7185; border-color: #a84959; }
+#card-cyan { color: #67e8f9; border-color: #427e88; }
 
 button {
   cursor: pointer;
@@ -181,7 +184,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   font: 800 10px/1 system-ui, sans-serif;
 }
 
-#mission-intro, #controls-drawer {
+#mission-intro, #tutorial-guide, #controls-drawer {
   grid-area: 1 / 1;
   align-self: start;
   max-height: 100%;
@@ -202,6 +205,16 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 }
 #intro-code { margin: 0; color: #bae6fd; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; }
 #intro-briefing { margin: 3px 0 0; font-size: 12px; }
+#tutorial-guide {
+  justify-self: center;
+  width: min(460px, 100%);
+  padding: 6px 12px;
+  text-align: center;
+  border-color: #3f6277;
+  background: #101923ed;
+}
+#tutorial-step { margin: 0; color: #bae6fd; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; }
+#tutorial-instruction { margin: 2px 0 0; font-size: 12px; }
 @keyframes mission-intro {
   0%, 74% { opacity: 1; }
   100% { opacity: 0; }
@@ -307,36 +320,33 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   .summary-actions { flex-direction: column; }
 }
 
-@media (pointer: coarse), (hover: none) and (any-pointer: coarse) {
-  .hud { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status menu"; }
-  #mission-status, .tactical-strip { display: none; }
-  .actions {
-    position: fixed;
-    inset: auto var(--right) var(--bottom) var(--left);
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 8px;
-    pointer-events: none;
-  }
-  .action-side {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(44px, auto));
-    gap: 5px;
-    align-items: end;
-  }
-  .actions .pill { min-width: 44px; touch-action: none; }
-  /* Catch touches on the slot when its disabled button is not hit-testable. */
-  .action-slot { display: grid; pointer-events: auto; touch-action: none; }
-  .peek-slot { grid-column: 1; }
-  .coin-slot { grid-column: 1; grid-row: 2; }
-  .fire-slot { grid-column: 2; grid-row: 2; }
-  #btn-fire { min-width: 64px; min-height: 52px; }
-  .utility-actions { grid-template-columns: repeat(2, auto); justify-items: end; }
-  .reload-slot { grid-column: 1 / -1; }
-  .aim-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .aim-setting button { min-height: 44px; white-space: normal; }
+.using-touch .tactical-strip { display: none; }
+.using-touch .actions {
+  position: fixed;
+  inset: auto var(--right) var(--bottom) var(--left);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
 }
+.action-side {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(44px, auto));
+  gap: 5px;
+  align-items: end;
+}
+.actions .pill { min-width: 44px; touch-action: none; }
+/* Catch touches on the slot when its disabled button is not hit-testable. */
+.action-slot { display: grid; pointer-events: auto; touch-action: none; }
+.peek-slot { grid-column: 1; }
+.coin-slot { grid-column: 1; grid-row: 2; }
+.fire-slot { grid-column: 2; grid-row: 2; }
+#btn-fire { min-width: 64px; min-height: 52px; }
+.utility-actions { grid-template-columns: repeat(2, auto); justify-items: end; }
+.reload-slot { grid-column: 1 / -1; }
+.using-touch .aim-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.using-touch .aim-setting button { min-height: 44px; white-space: normal; }
 
 @media (max-width: 350px) {
   :root { --gutter: 6px; }

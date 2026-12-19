@@ -23,22 +23,29 @@ export default {
     { x: 628, y: 400, w: 132, h: 24 },
     { x: 784, y: 400, w: 170, h: 24 },
     { x: 1054, y: 400, w: 46, h: 24 },
+    // Recess the records from the longer surveillance sweep; enter from the east.
+    { x: 784, y: 160, w: 262, h: 14 },
     { x: 220, y: 530, w: 105, h: 32 },
     { x: 522, y: 224, w: 112, h: 28 },
     { x: 922, y: 285, w: 88, h: 30 },
     { x: 520, y: 545, w: 90, h: 32 },
     { x: 929, y: 551, w: 85, h: 32 },
   ],
+  doors: [
+    { id: 'wing-entry', x: 400, y: 236, w: 24, h: 112, hinge: 'top' },
+    { id: 'patrol-aisle', x: 520, y: 400, w: 108, h: 24, hinge: 'left' },
+    { id: 'east-crossing', x: 760, y: 174, w: 24, h: 110, hinge: 'top' },
+  ],
   guards: [
     {
-      x: 485, y: 338, visionRange: 225, visionHalfAngle: 0.46,
+      x: 485, y: 338, visionRange: 350, visionHalfAngle: 0.46,
       waypoints: [
         { x: 485, y: 338, wait: 0.6 }, { x: 700, y: 338, wait: 0.8 },
         { x: 700, y: 168, wait: 0.55 }, { x: 485, y: 168, wait: 0.9 },
       ],
     },
     {
-      x: 470, y: 660, visionRange: 220, visionHalfAngle: 0.46,
+      x: 470, y: 660, visionRange: 345, visionHalfAngle: 0.46,
       waypoints: [
         { x: 470, y: 660, wait: 0.6 }, { x: 688, y: 660, wait: 1.05 },
         { x: 688, y: 478, wait: 0.65 }, { x: 574, y: 478, wait: 0.5 },
@@ -47,7 +54,7 @@ export default {
       ],
     },
     {
-      x: 1034, y: 352, visionRange: 230, visionHalfAngle: 0.47,
+      x: 1034, y: 352, visionRange: 355, visionHalfAngle: 0.47,
       waypoints: [
         { x: 1034, y: 352, wait: 0.7 }, { x: 849, y: 352, wait: 0.9 },
         { x: 849, y: 230, wait: 0.6 }, { x: 700, y: 230, wait: 0.4 },
@@ -57,14 +64,14 @@ export default {
     },
   ],
   cameras: [
-    { x: 750, y: 295, minAngle: 2.15, maxAngle: 4.14, range: 235, phase: 0.35 },
-    { x: 1070, y: 390, minAngle: -2.57, maxAngle: -0.57, range: 235, phase: 0.6 },
+    { x: 750, y: 295, minAngle: 2.15, maxAngle: 4.14, phase: 0.35 },
+    { x: 1070, y: 390, minAngle: -2.57, maxAngle: -0.57, phase: 0.6 },
   ],
   alarmPanels: [
     { x: 429, y: 367, wallSide: 'east' },
     { x: 755, y: 516, wallSide: 'west' },
     { x: 1095, y: 327, wallSide: 'west' },
   ],
-  objectives: [{ id: 'patrol-records', type: 'INTEL', x: 1004, y: 145, label: 'Patrol Records', holdTime: 1.5 }],
+  objectives: [{ id: 'patrol-records', type: 'INTEL', x: 1004, y: 130, label: 'Patrol Records', holdTime: 1.5 }],
   extraction: { x: 185, y: 180, radius: 42 },
 };

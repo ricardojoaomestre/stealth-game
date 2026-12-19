@@ -2,6 +2,7 @@ import { DISTRACTION, SOUND } from '../config.js';
 import { screenToWorld } from '../core/camera.js';
 import { segmentCircleTime, TAU } from '../core/math.js';
 import { emitSound } from './acoustics.js';
+import { solidObstacles } from './doorSystem.js';
 
 const EPSILON = 1e-6;
 const MAX_BOUNCES = 16;
@@ -95,7 +96,8 @@ export function throwCoin(world, aim, view) {
 }
 
 export function updateDistractions(world, dt, playClink) {
-  const { coins, walls } = world;
+  const { coins } = world;
+  const walls = solidObstacles(world);
   for (let i = 0; i < coins.length;) {
     const coin = coins[i];
     const time = Math.min(dt, coin.remaining);
@@ -115,7 +117,7 @@ export function coinTrajectory(world, aim, view) {
   if (aim.kind === 'auto' || world.player.coins <= 0 || world.player.lunge) return [];
   const coin = launch(world.player, aim, view);
   const points = [{ x: coin.x, y: coin.y }];
-  advance(coin, world.walls, coin.remaining, points);
+  advance(coin, solidObstacles(world), coin.remaining, points);
   points.push({ x: coin.x, y: coin.y });
   return points;
 }

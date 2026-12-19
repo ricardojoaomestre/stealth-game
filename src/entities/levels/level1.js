@@ -19,16 +19,17 @@ export default {
     { x: 510, y: 245, w: 48, h: 138 },
     { x: 590, y: 465, w: 122, h: 30 },
   ],
+  doors: [{ id: 'courtyard-gate', x: 405, y: 270, w: 24, h: 98, hinge: 'top' }],
   guards: [
     {
-      x: 365, y: 410, visionRange: 180, visionHalfAngle: 0.43,
+      x: 365, y: 410, visionRange: 340, visionHalfAngle: 0.43,
       waypoints: [
         { x: 365, y: 410, wait: 0.8 }, { x: 365, y: 545, wait: 1.1 },
         { x: 220, y: 545, wait: 0.7 }, { x: 220, y: 410, wait: 0.8 },
       ],
     },
     {
-      x: 735, y: 416, visionRange: 195, visionHalfAngle: 0.44,
+      x: 735, y: 416, visionRange: 345, visionHalfAngle: 0.44,
       waypoints: [
         { x: 735, y: 416, wait: 0.8 }, { x: 610, y: 416, wait: 0.9 },
         { x: 610, y: 203, wait: 0.7 }, { x: 735, y: 203, wait: 1.25 },

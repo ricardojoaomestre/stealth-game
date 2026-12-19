@@ -146,15 +146,15 @@ describe('guard distraction', () => {
     expect(circleAabb(guard.x, guard.y, GUARD.radius, wall)).toBeNull();
   });
 
-  it('does not let the player sneak up behind a guard investigating a lure', () => {
+  it('leaves a rear takedown opening while a guard investigates a lure', () => {
     const guard = makeGuard({ x: 100 });
     const world = makeWorld({ player: makePlayer({ x: 68 }), guards: [guard] });
     emitSound(world, 160, 0, SOUND.coin, 'coin');
-    updateCqcCandidate(world);
-    expect(world.cqcCandidate).toBeNull();
-    expect(tryTakedown(world)).toBe(false);
     updateGuards(world, STEP);
-    expect(guard).toMatchObject({ state: 'ALERT', target: { x: 68, y: 0, kind: 'player' } });
+    expect(guard).toMatchObject({ state: 'SUSPICIOUS', seesPlayer: false });
+    updateCqcCandidate(world);
+    expect(world.cqcCandidate).toBe(guard);
+    expect(tryTakedown(world)).toBe(true);
   });
 
   it('abandons the lure if the guard spots the player', () => {

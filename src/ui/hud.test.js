@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createDoors } from '../systems/doorSystem.js';
 import { createMission } from '../systems/missionSystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
@@ -77,6 +78,26 @@ describe('FIRE pill', () => {
 describe('HUD state', () => {
   const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
   const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
+
+  it('distinguishes locked, unlockable, and open doors, and shows collected cards', () => {
+    const { root, hud } = bindHud();
+    const el = id => root.querySelector(`#${id}`);
+    const doors = createDoors([{ id: 'archive', x: 32, y: -50, w: 12, h: 100,
+      hinge: 'top', keyColor: 'YELLOW', locked: true }]);
+    const world = makeWorld({ doors, mission: createMission([terminal], { x: 200, y: 0 }) });
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('LOCKED (YELLOW KEY)');
+    expect(el('btn-open').disabled).toBe(true);
+    expect(el('card-yellow').hidden).toBe(true);
+    world.player.keycards = new Set(['YELLOW']);
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('UNLOCK [F]');
+    expect(el('btn-open')).toMatchObject({ textContent: 'UNLOCK', disabled: false, hidden: false });
+    expect(el('card-yellow').hidden).toBe(false);
+    doors[0].isOpen = true;
+    hud.update(world, { touch: true }, levels);
+    expect(el('btn-open').textContent).toBe('CLOSE');
+  });
 
   it('updates touch actions and desktop prompts together', () => {
     const { root, hud } = bindHud();

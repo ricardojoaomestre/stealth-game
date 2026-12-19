@@ -5,7 +5,7 @@ import { createLevelManager, PROGRESS_KEY } from './levelManager.js';
 import { updateMission } from './missionSystem.js';
 
 const viewport = { width: 390, height: 844 };
-const [first, second, third] = LEVELS;
+const [tutorial, first, second, third, fourth] = LEVELS;
 const memoryStorage = () => {
   const saved = new Map();
   return {
@@ -23,12 +23,13 @@ describe('level manager', () => {
   it('unlocks missions in registry order only after successful extraction', () => {
     const storage = memoryStorage();
     const manager = createLevelManager(viewport, { storage });
-    expect(getLevel(first.id)).toBe(first);
+    expect(getLevel(tutorial.id)).toBe(tutorial);
+    expect(getNextLevel(tutorial.id)).toBe(first);
     expect(getNextLevel(first.id)).toBe(second);
     expect(getNextLevel('unknown')).toBeUndefined();
-    expect(manager.current).toBe(first);
+    expect(manager.current).toBe(tutorial);
     expect(manager.world.player.autoLockEnabled).toBe(false);
-    expect(manager.options().map(option => option.unlocked)).toEqual([true, false, false]);
+    expect(manager.options().map(option => option.unlocked)).toEqual([true, true, false, false, false, false, false]);
     expect(manager.load(second.id)).toBe(false);
     manager.world.mission.phase = 'COMPROMISED';
     manager.recordCompletion();
@@ -37,11 +38,12 @@ describe('level manager', () => {
     manager.replay();
     finish(manager);
     expect(manager.advance()).toBe(true);
-    expect(manager.current).toBe(second);
-    expect(manager.world.player).toMatchObject({ ammo: 4, reserve: 0 });
-    finish(manager);
-    expect(manager.advance()).toBe(true);
-    finish(manager);
+    for (const level of LEVELS.slice(1)) {
+      expect(manager.current).toBe(level);
+      expect(manager.world.player.ammo).toBe(level.startingAmmo.mag);
+      finish(manager);
+      if (manager.next) expect(manager.advance()).toBe(true);
+    }
     expect(manager.advance()).toBe(false);
     expect(manager.next).toBeUndefined();
   });
@@ -49,6 +51,7 @@ describe('level manager', () => {
   it('saves the best completed rating and resumes the campaign across reloads', () => {
     const storage = memoryStorage();
     let manager = createLevelManager(viewport, { storage });
+    expect(manager.load(first.id)).toBe(true);
     finish(manager, { detections: 1 });
     manager.replay();
     finish(manager, { kills: 1 });
@@ -60,8 +63,15 @@ describe('level manager', () => {
     expect(JSON.parse(storage.getItem(PROGRESS_KEY))).toEqual({ [first.id]: { completed: true, bestRating: 'GHOST' } });
     manager = createLevelManager(viewport, { storage });
     expect(manager.current).toBe(second);
-    expect(manager.options()[0]).toMatchObject({ completed: true, bestRating: 'GHOST' });
-    expect(manager.options()[2].unlocked).toBe(false);
+    expect(manager.options()[1]).toMatchObject({ completed: true, bestRating: 'GHOST' });
+    expect(manager.options()[3].unlocked).toBe(false);
+  });
+
+  it('resumes pre-training saves at the next numbered mission', () => {
+    const saved = Object.fromEntries([first, second, third].map(({ id }) => [id, { completed: true }]));
+    const manager = createLevelManager(viewport, { storage: { getItem: () => JSON.stringify(saved) } });
+    expect(manager.current).toBe(fourth);
+    expect(manager.options()[0]).toMatchObject({ unlocked: true, completed: false });
   });
 
   it('lets sandbox loads and replays work without completing or unlocking missions', () => {
@@ -75,14 +85,14 @@ describe('level manager', () => {
     expect(manager.replay()).toBe(true);
     expect(manager.current).toBe(third);
     expect(storage.setItem).not.toHaveBeenCalled();
-    expect(createLevelManager(viewport, { storage }).current).toBe(first);
+    expect(createLevelManager(viewport, { storage }).current).toBe(tutorial);
   });
 
   it('continues to unlock missions with corrupt or unavailable storage', () => {
     const blocked = () => { throw new Error('Storage unavailable'); };
     for (const getItem of [blocked, () => '{bad json']) {
       const manager = createLevelManager(viewport, { storage: { getItem, setItem: blocked } });
-      expect(manager.current).toBe(first);
+      expect(manager.current).toBe(tutorial);
       finish(manager);
       expect(manager.advance()).toBe(true);
     }
@@ -104,6 +114,8 @@ describe('level manager', () => {
     dirty.security.cameras[0].disabled = true;
     dirty.security.panels[0].sabotaged = true;
     dirty.guards[0].state = 'ALERT';
+    dirty.player.keycards.add('CYAN');
+    dirty.doors[0].isOpen = true;
     dirty.guards[0].waypoints[0].wait = -1;
     dirty.aimTarget = dirty.cqcCandidate = dirty.guards[0];
     const terminal = dirty.mission.objectives[0];

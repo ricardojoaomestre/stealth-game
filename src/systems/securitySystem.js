@@ -2,6 +2,7 @@ import { GUARD, SECURITY } from '../config.js';
 import { clamp, hasLineOfSight, TAU } from '../core/math.js';
 import { drawVisionCone, visionSample } from '../core/vision.js';
 import { emitSound, showRipple } from './acoustics.js';
+import { guardObstacles, solidObstacles } from './doorSystem.js';
 import { alertGuard, rememberPlayerPosition } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
 
@@ -67,7 +68,7 @@ function updateCamera(world, camera, dt) {
     return;
   }
   advanceSweep(camera, dt);
-  const seesPlayer = visionSample(camera, world.player, world.walls, camera.range, cameraConfig.halfArc);
+  const seesPlayer = visionSample(camera, world.player, solidObstacles(world), camera.range, cameraConfig.halfArc);
   if (!seesPlayer) {
     camera.suspicion = Math.max(0, camera.suspicion - cameraConfig.suspicionDecay * dt);
     if (camera.suspicion <= 1e-9) camera.latched = false;
@@ -97,17 +98,18 @@ export function disableCamera(world, camera) {
 export function findAlarmRun(world, guard) {
   if (!guard.target) return null;
   const threatDistance = distance(guard, guard.target);
+  const obstacles = guardObstacles(world);
   let best = null;
   let bestDistance = Infinity;
   for (const panel of world.security?.panels ?? []) {
     const panelDistance = distance(guard, panel);
-    if (!canUseAlarm(world, panel) || panelDistance > panelConfig.dispatchRange ||
+    if (panel.trainingOnly || !canUseAlarm(world, panel) || panelDistance > panelConfig.dispatchRange ||
         panelDistance >= threatDistance || panelDistance >= bestDistance) continue;
     const approach = {
       x: panel.x + Math.cos(panel.angle) * panelConfig.standOff,
       y: panel.y + Math.sin(panel.angle) * panelConfig.standOff,
     };
-    const route = guardRoute(guard, approach, world.walls);
+    const route = guardRoute(guard, approach, obstacles);
     const end = route.at(-1);
     if (!end || distance(end, approach) > 1e-6) continue;
     best = { panel, route, elapsed: 0 };
@@ -129,9 +131,9 @@ export function triggerFacilityAlarm(world, guard) {
 }
 
 function inSabotageRange(world, panel) {
-  const { player, walls } = world;
+  const { player } = world;
   return !panel.sabotaged && !player.lunge && distance(player, panel) <= panelConfig.sabotageRange &&
-    hasLineOfSight(player.x, player.y, panel.x, panel.y, walls);
+    hasLineOfSight(player.x, player.y, panel.x, panel.y, solidObstacles(world));
 }
 
 export function sabotageCandidate(world) {
@@ -170,7 +172,9 @@ export function updateSecurity(world, dt) {
   for (const camera of security.cameras) updateCamera(world, camera, dt);
 }
 
-export function drawSecurityCones(ctx, { security, walls }, isVisible) {
+export function drawSecurityCones(ctx, world, isVisible) {
+  const { security } = world;
+  const walls = solidObstacles(world);
   for (const camera of security.cameras) {
     if (camera.disabled || !isVisible(camera)) continue;
     const color = camera.suspicion >= 1 ? '#fb71853b' : camera.suspicion > 0 ? '#fbbf2433' : '#22d3ee24';

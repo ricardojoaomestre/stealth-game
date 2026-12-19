@@ -1,7 +1,9 @@
 import { AIM, MOVEMENT } from '../config.js';
 import { createCamera } from '../core/camera.js';
+import { createDoors } from '../systems/doorSystem.js';
 import { createMission } from '../systems/missionSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
+import { createTutorial } from '../systems/tutorialSystem.js';
 import { LEVELS } from './levels/index.js';
 
 export function createScenario(viewport, { level = LEVELS[0], suppressed = true, autoLockEnabled = AIM.autoLockEnabled } = {}) {
@@ -14,6 +16,7 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     ammo: level.startingAmmo.mag,
     reserve: level.startingAmmo.reserve,
     coins: level.startingAmmo.coins,
+    keycards: new Set(),
     suppressed,
     autoLockEnabled,
     focus: 0,
@@ -26,12 +29,15 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     player,
     bounds: { ...level.bounds },
     walls: level.walls.map(wall => ({ ...wall })),
+    doors: createDoors(level.doors),
+    keycards: (level.keycards ?? []).map(card => ({ ...card })),
     mission: createMission(level.objectives, level.extraction),
+    tutorial: createTutorial(level.tutorial),
     security: createSecurity(level.cameras, level.alarmPanels),
-    guards: level.guards.map(({ waypoints, ...post }) => {
+    guards: level.guards.map(({ waypoints = [], angle: facing, ...post }) => {
       const { x, y } = post;
       const next = waypoints.find(point => point.x !== x || point.y !== y);
-      const angle = next ? Math.atan2(next.y - y, next.x - x) : 0;
+      const angle = facing ?? (next ? Math.atan2(next.y - y, next.x - x) : 0);
       return {
         ...post, angle, baseAngle: angle,
         waypoints: waypoints.map(point => ({ ...point })),

@@ -1,5 +1,6 @@
 import { SECURITY, WEAPON } from '../config.js';
 import { isFootstepLoud } from '../systems/acoustics.js';
+import { doorAction, doorCandidate, KEY_COLORS } from '../systems/doorSystem.js';
 import { hasAlertSight } from '../systems/guardAwareness.js';
 import { currentObjective, missionEnded, objectiveInReach, stealthRating } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
@@ -89,6 +90,7 @@ export function createHud(root = document) {
   const byId = id => root.querySelector(`#${id}`);
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
+  const cards = Object.keys(KEY_COLORS).map(color => [color, byId(`card-${color.toLowerCase()}`)]);
   const stealth = byId('stealth-status');
   const alert = byId('alert-status');
   const focus = byId('focus-status');
@@ -104,6 +106,11 @@ export function createHud(root = document) {
   const select = byId('mission-select');
   const sandbox = byId('sandbox-unlock');
   const intro = byId('mission-intro');
+  const guide = byId('tutorial-guide');
+  const step = byId('tutorial-step');
+  const instruction = byId('tutorial-instruction');
+  const openKey = byId('open-key');
+  const openLabel = byId('open-label');
   const objective = byId('mission-status');
   const summary = byId('mission-summary');
   const debrief = byId('summary-debrief');
@@ -203,11 +210,12 @@ export function createHud(root = document) {
       updateSelector(levels);
       if (focus) byId('game').focus({ preventScroll: true });
       intro.hidden = true;
+      guide.hidden = true;
       byId('intro-code').textContent = levels.current.codeName;
       byId('intro-briefing').textContent = levels.current.briefing;
       // Recompute display before unhiding so a fast switch restarts the fade.
       void intro.offsetWidth;
-      intro.hidden = false;
+      intro.hidden = !!levels.world.tutorial;
     },
     bind(enqueue, progression, setPeekHeld = () => {}) {
       releasePeek = bindHold(root, actions.peek.button, setPeekHeld);
@@ -253,7 +261,7 @@ export function createHud(root = document) {
       bindTap(actions.fire.button, touch => enqueue('fire', { usePointer: !touch }));
       bindTap(actions.coin.button, touch => enqueue('throwCoin', { usePointer: !touch }));
     },
-    update(world, { aiming, peeking, moving, quickTap, outerRingFire }, levels) {
+    update(world, { aiming, peeking, moving, quickTap, outerRingFire, training, touch }, levels) {
       const { player, guards, cqcCandidate, mission, security } = world;
       if (mission.elapsed >= 3 - 1e-9) intro.hidden = true;
       const locked = isLocked(player);
@@ -263,9 +271,20 @@ export function createHud(root = document) {
       const loud = isFootstepLoud(player);
       const alarm = facilityAlarmActive(world);
       const playing = !missionEnded(mission);
+      root.documentElement?.classList.toggle('using-touch', !!touch);
+      guide.hidden = !training || !playing;
+      if (training) {
+        badge(step, training.title);
+        badge(instruction, training.text);
+      }
+      const door = playing && doorCandidate(world);
+      const doorVerb = door && doorAction(world, door);
+      const lockedLabel = door && (door.keyColor ? `LOCKED (${door.keyColor} KEY)` : 'LOCKED · ACCESS REQUIRED');
+      const doorLabel = doorVerb === 'LOCKED' ? lockedLabel : doorVerb;
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
       badge(coins, `COIN ${player.coins}`, player.coins === 0 ? 'warn' : '');
+      for (const [color, element] of cards) element.hidden = !player.keycards?.has(color);
       badge(stealth, loud ? 'LOUD' : 'SILENT', loud ? 'warn' : 'safe');
       alert.hidden = !(alarm || exposed || alerted || suspicious);
       badge(alert, alarm ? 'FACILITY ALARM' : exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : 'SUSPICIOUS',
@@ -273,6 +292,9 @@ export function createHud(root = document) {
       if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
       else if (mission.phase === 'COMPROMISED') badge(objective, 'Mission compromised', 'danger');
       else if (exposed) badge(objective, 'Break line of sight!', 'danger');
+      else if (doorVerb === 'LOCKED') badge(objective, lockedLabel, 'warn');
+      else if (doorVerb === 'UNLOCK') badge(objective, touch ? 'Keycard ready · UNLOCK' : 'UNLOCK [F]', 'safe');
+      else if (training) badge(objective, 'Field Training');
       else if (mission.phase === 'EXTRACT') badge(objective, 'Objectives secured · Reach green extraction', 'safe');
       else {
         const target = currentObjective(world);
@@ -295,7 +317,10 @@ export function createHud(root = document) {
       actionState('sabotage', free && !!(security?.sabotage || sabotageCandidate(world)), true);
       const inReach = free && !moving && objectiveInReach(world);
       actionState('hack', inReach?.type === 'SABOTAGE', true);
-      actionState('open', inReach?.type === 'INTEL', true);
+      actionState('open', door ? doorVerb !== 'LOCKED' : inReach?.type === 'INTEL', true);
+      badge(actions.open.button, doorLabel || 'OPEN');
+      badge(openLabel, doorLabel || 'OPEN');
+      badge(openKey, door ? 'F' : 'C');
       const progress = security?.sabotage ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
       const percent = `${progress}%`;
       if (sabotage.style.getPropertyValue('--progress') !== percent) sabotage.style.setProperty('--progress', percent);

@@ -5,10 +5,12 @@ import {
   moveCircle, segmentAabbTime, segmentCircleTime,
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
+import { dropKeycard, solidObstacles } from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { disableCamera } from './securitySystem.js';
-import { cornerPeek } from './visibilitySystem.js';
+import { trainingShotAllowed } from './tutorialSystem.js';
+import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
 
@@ -22,11 +24,12 @@ export function resolveAim(world, input, view, aiming = false) {
 
   if (!aiming || !player.autoLockEnabled) return { angle, target: null };
 
-  const visible = visibleGuards(world);
+  const walls = solidObstacles(world);
+  const visible = visibleGuards(world, AIM.range, angle);
   const cameras = (world.security?.cameras ?? [])
     .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
     .filter(({ camera, distance }) => !camera.disabled && distance <= AIM.range &&
-      hasLineOfSight(player.x, player.y, camera.x, camera.y, world.walls))
+      playerCanSee(player, camera, walls, player, angle))
     .sort((a, b) => a.distance - b.distance)
     .map(({ camera }) => camera);
   if (input.kind === 'auto') {
@@ -54,7 +57,7 @@ export function resolveAim(world, input, view, aiming = false) {
 }
 
 function movePlayer(world, movement, aiming, dt) {
-  const { player, walls } = world;
+  const { player } = world;
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
     MOVEMENT.maxRunSpeed * (tilt || 1),
@@ -73,18 +76,20 @@ function movePlayer(world, movement, aiming, dt) {
     player.vx *= scale;
     player.vy *= scale;
   }
-  moveCircle(player, walls, dt);
+  moveCircle(player, solidObstacles(world), dt);
   // The cap is exact; repeated diagonal normalization can otherwise exceed it by an ulp.
   player.speed = Math.min(cap, Math.hypot(player.vx, player.vy));
 }
 
 function cqcOpportunity(world) {
-  const { player, guards, walls } = world;
+  const { player, guards } = world;
+  const walls = solidObstacles(world);
   if (player.lunge) return null;
   let best = null;
   let reach = CQC.reach;
   for (const guard of guards) {
     if (!canTakedown(guard)) continue;
+    if (guard.trainingRole && (guard.trainingRole !== 'coin-guard' || world.tutorial.step !== 3)) continue;
     const dx = player.x - guard.x;
     const dy = player.y - guard.y;
     const distance = Math.hypot(dx, dy);
@@ -159,7 +164,7 @@ export function updatePlayer(world, controls, dt) {
   const stickTurn = INPUT.minAimTurnScale + (1 - INPUT.minAimTurnScale) * (aim.strength ?? 1);
   player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : stickTurn), dt));
   world.aimTarget = resolved?.target ?? null;
-  world.peekCandidate = cornerPeek(player, world.walls);
+  world.peekCandidate = cornerPeek(player, solidObstacles(world));
   updateFootsteps(world, dt);
 }
 
@@ -194,7 +199,10 @@ export function fireShot(world, angle, random = Math.random) {
     vx: Math.cos(shotAngle) * profile.speed,
     vy: Math.sin(shotAngle) * profile.speed,
     lethal: isLocked(player),
+    suppressed: player.suppressed,
+    drift: (random() - 0.5) * WEAPON.falloffSpread,
     life: WEAPON.bulletLife,
+    traveled: 0,
   });
   if (world.mission) world.mission.metrics.shotsFired++;
   player.angle += angleDiff(player.angle, angle);
@@ -211,70 +219,95 @@ export function fireShot(world, angle, random = Math.random) {
 }
 
 function leaveBody(world, index, lethal) {
-  const [{ x, y, angle }] = world.guards.splice(index, 1);
+  const [guard] = world.guards.splice(index, 1);
+  const { x, y, angle } = guard;
   (world.bodies ??= []).push({ x, y, angle, lethal });
+  dropKeycard(world, guard);
   if (world.mission) {
     if (lethal) world.mission.metrics.kills++;
     else world.mission.metrics.takedowns++;
   }
 }
 
+function advanceBullet(world, bullet, walls, step) {
+  const { guards } = world;
+  const x = bullet.x + bullet.vx * step, y = bullet.y + bullet.vy * step;
+  let impact = Infinity;
+  for (const wall of walls) {
+    impact = Math.min(impact, segmentAabbTime(bullet.x, bullet.y, x, y, wall));
+  }
+
+  let hit = -1;
+  for (let g = 0; g < guards.length; g++) {
+    const { x: gx, y: gy } = guards[g];
+    const t = segmentCircleTime(bullet.x, bullet.y, x, y, gx, gy, GUARD.hitRadius);
+    if (t < impact) {
+      hit = g;
+      impact = t;
+    }
+  }
+  let hitCamera = null;
+  for (const camera of world.security?.cameras ?? []) {
+    if (camera.disabled) continue;
+    const t = segmentCircleTime(bullet.x, bullet.y, x, y, camera.x, camera.y, SECURITY.camera.hitRadius);
+    if (t < impact) {
+      hitCamera = camera;
+      impact = t;
+    }
+  }
+
+  // Use the target center so the edge of a hitbox cannot extend lethal range.
+  const origin = bullet.origin ?? world.player;
+  const withinDamageRange = target => Math.hypot(target.x - origin.x, target.y - origin.y) <= WEAPON.lethalRange;
+  if (hitCamera) {
+    if (withinDamageRange(hitCamera)) disableCamera(world, hitCamera);
+    else emitSound(world, hitCamera.x, hitCamera.y, SOUND.impact, 'impact');
+  } else if (hit !== -1) {
+    const guard = guards[hit];
+    if (!trainingShotAllowed(world, guard, bullet)) return true;
+    if (bullet.lethal && withinDamageRange(guard)) {
+      if (guard.trainingRole === 'final-target') world.tutorial.finalShot = true;
+      leaveBody(world, hit, true);
+    } else {
+      guard.stun = GUARD.grazeStun;
+      guard.seesPlayer = false;
+      guard.alarmRun = null;
+      alertGuard(guard, origin, 'loud', { redirect: true });
+      rememberPlayerPosition(world, origin);
+      recordDetection(world, guard);
+    }
+  } else if (impact !== Infinity) {
+    emitSound(world, bullet.x + (x - bullet.x) * impact, bullet.y + (y - bullet.y) * impact, SOUND.impact, 'impact');
+  }
+  bullet.x = x;
+  bullet.y = y;
+  return impact !== Infinity;
+}
+
 export function updateBullets(world, dt) {
-  const { bullets, guards, walls } = world;
+  const { bullets } = world;
+  const walls = solidObstacles(world);
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
-    const step = Math.min(dt, bullet.life);
-    const x = bullet.x + bullet.vx * step;
-    const y = bullet.y + bullet.vy * step;
-    let impact = Infinity;
-    for (const wall of walls) {
-      impact = Math.min(impact, segmentAabbTime(bullet.x, bullet.y, x, y, wall));
-    }
-
-    let hit = -1;
-    for (let g = 0; g < guards.length; g++) {
-      const { x: gx, y: gy } = guards[g];
-      const t = segmentCircleTime(bullet.x, bullet.y, x, y, gx, gy, GUARD.hitRadius);
-      if (t < impact) {
-        hit = g;
-        impact = t;
+    const speed = Math.hypot(bullet.vx, bullet.vy);
+    bullet.traveled ??= 0;
+    let remaining = Math.min(dt, bullet.life, (WEAPON.maxRange - bullet.traveled) / speed);
+    let hit = false;
+    // Split the sweep at the falloff edge so results don't depend on frame size.
+    while (remaining > 1e-9 && !hit) {
+      if (bullet.traveled >= WEAPON.falloffStart && !bullet.drifted) {
+        const angle = Math.atan2(bullet.vy, bullet.vx) + (bullet.drift ?? 0);
+        bullet.vx = Math.cos(angle) * speed;
+        bullet.vy = Math.sin(angle) * speed;
+        bullet.drifted = true;
       }
+      const step = bullet.drifted ? remaining : Math.min(remaining, (WEAPON.falloffStart - bullet.traveled) / speed);
+      hit = advanceBullet(world, bullet, walls, step);
+      bullet.traveled += speed * step;
+      if (Math.abs(bullet.traveled - WEAPON.falloffStart) < 1e-9) bullet.traveled = WEAPON.falloffStart;
+      bullet.life -= step;
+      remaining -= step;
     }
-    let hitCamera = null;
-    for (const camera of world.security?.cameras ?? []) {
-      if (camera.disabled) continue;
-      const t = segmentCircleTime(bullet.x, bullet.y, x, y, camera.x, camera.y, SECURITY.camera.hitRadius);
-      if (t < impact) {
-        hitCamera = camera;
-        impact = t;
-      }
-    }
-
-    if (hitCamera) {
-      disableCamera(world, hitCamera);
-    } else if (hit !== -1) {
-      const guard = guards[hit];
-      if (bullet.lethal) {
-        leaveBody(world, hit, true);
-      } else {
-        guard.stun = GUARD.grazeStun;
-        guard.seesPlayer = false;
-        guard.alarmRun = null;
-        const origin = bullet.origin ?? world.player;
-        alertGuard(guard, origin, 'loud', { redirect: true });
-        rememberPlayerPosition(world, origin);
-        recordDetection(world, guard);
-      }
-    } else if (impact !== Infinity) {
-      emitSound(world, bullet.x + (x - bullet.x) * impact, bullet.y + (y - bullet.y) * impact, SOUND.impact, 'impact');
-    }
-
-    bullet.life -= step;
-    if (impact !== Infinity || bullet.life <= 0) {
-      bullets.splice(i, 1);
-    } else {
-      bullet.x = x;
-      bullet.y = y;
-    }
+    if (hit || bullet.life <= 1e-9 || bullet.traveled >= WEAPON.maxRange - 1e-9) bullets.splice(i, 1);
   }
 }
