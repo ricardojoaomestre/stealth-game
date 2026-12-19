@@ -111,7 +111,7 @@ function bindHold(root, button, setHeld) {
   return release;
 }
 
-export function createHud(root = document) {
+export function createHud(root = document, { audio } = {}) {
   const byId = id => root.querySelector(`#${id}`);
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
@@ -125,6 +125,7 @@ export function createHud(root = document) {
   const outerRing = byId('btn-outer-ring');
   const autoLock = byId('btn-auto-lock');
   const suppressor = byId('btn-suppressor');
+  const sfx = byId('btn-sfx');
   const menu = byId('menu-toggle');
   const header = byId('game-hud');
   const drawer = byId('controls-drawer');
@@ -163,6 +164,18 @@ export function createHud(root = document) {
     missionPicker.hidden = true;
     summary.setAttribute('aria-labelledby', 'summary-title');
     summary.setAttribute('aria-describedby', 'summary-reason');
+  }
+
+  if (audio) {
+    const updateSfx = () => {
+      pressed(sfx, !audio.muted);
+      sfx.textContent = `SFX: ${audio.muted ? 'OFF' : 'ON'}`;
+    };
+    sfx.addEventListener('click', () => {
+      audio.setMuted(!audio.muted);
+      updateSfx();
+    });
+    updateSfx();
   }
 
   menu.addEventListener('click', () => showDrawer(drawer.hidden));
@@ -337,11 +350,12 @@ export function createHud(root = document) {
       }
       focus.hidden = !aiming;
       badge(focus, locked ? 'LOCKED' : `AIM ${Math.round(player.focus * 100)}%`, locked ? 'safe' : 'warn');
-      actions.fire.button.classList.toggle('ready', locked);
-      actions.fire.prompt.classList.toggle('ready', locked);
+      const fireReady = locked && player.ammo > 0;
+      actions.fire.button.classList.toggle('ready', fireReady);
+      actions.fire.prompt.classList.toggle('ready', fireReady);
       if (pressed(actions.peek.button, !!peeking)) actions.peek.prompt.dataset.active = String(!!peeking);
       const free = playing && !player.lunge;
-      actionState('fire', free && player.ammo > 0 && player.fireCooldown <= 0);
+      actionState('fire', free && player.fireCooldown <= 0);
       actionState('peek', free && !!world.peekCandidate);
       actionState('coin', free && player.coins > 0);
       actionState('reload', free && canReload(world));
@@ -356,7 +370,8 @@ export function createHud(root = document) {
       if (sabotage.getAttribute('aria-label') !== panelLabel) sabotage.setAttribute('aria-label', panelLabel);
       const inReach = free && !moving && objectiveInReach(world);
       actionState('hack', inReach?.type === 'SABOTAGE', true);
-      actionState('open', door ? doorVerb !== 'LOCKED' : inReach?.type === 'INTEL', true);
+      // A locked door can be tried for feedback; the simulation still refuses to open it.
+      actionState('open', !!door || inReach?.type === 'INTEL', true);
       badge(actions.open.button, doorLabel || 'OPEN');
       badge(openLabel, doorLabel || 'OPEN');
       badge(openKey, door ? 'F' : 'C');

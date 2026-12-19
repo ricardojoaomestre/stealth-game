@@ -70,6 +70,8 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 On a phone, rotate to landscape to play. The game pauses in portrait, and compact viewports zoom out to show more of the map. Enable **Outer-Ring Fire** in **☰ Controls** to shoot by crossing the dashed stick ring, or **Quick-Tap** to shoot on a short tap. Both start off.
 
+Sound effects start after your first interaction. Toggle **SFX** in **☰ Controls** to mute them; the setting is saved in this browser. Muting does not change what guards can hear.
+
 Auto-Lock starts off. If enabled, it assists only while holding aim; walking and running still face the direction of travel. **LOCKED** means you have enough focus for a lethal hit at effective range. Shots start to spread past 320 px and only graze guards beyond 340 px. A graze briefly stuns and alerts the guard. For a takedown, approach a patrolling or coin-distracted guard's blue rear arc.
 
 Hold still in each active objective ring (blue for intel, gold for sabotage), then reach the green extraction zone. The edge arrow points toward the nearest active objective when it is off-screen. If spotted, break line of sight before two seconds of continuous exposure compromises the mission.

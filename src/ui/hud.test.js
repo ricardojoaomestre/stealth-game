@@ -5,7 +5,7 @@ import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
 
-function bindHud() {
+function bindHud(audio) {
   const elements = new Map();
   const root = Object.assign(new EventTarget(), {
     querySelector(selector) {
@@ -30,7 +30,7 @@ function bindHud() {
   });
   const enqueue = vi.fn();
   const setPeekHeld = vi.fn();
-  const hud = createHud(root);
+  const hud = createHud(root, { audio });
   hud.bind(enqueue, { next() {}, replay() {} }, setPeekHeld);
   function buttonEvent(button, type, { timeStamp, ...fields } = {}) {
     const event = Object.assign(new Event(type, { cancelable: true, bubbles: true }), fields);
@@ -83,6 +83,19 @@ describe('HUD state', () => {
   const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
   const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
 
+  it('reflects the saved SFX state and toggles it directly from the controls drawer', () => {
+    const audio = { muted: true, setMuted: vi.fn(value => { audio.muted = value; }) };
+    const { root, buttonEvent, enqueue } = bindHud(audio);
+    const sfx = root.querySelector('#btn-sfx');
+    expect(sfx.textContent).toBe('SFX: OFF');
+    expect(sfx.getAttribute('aria-pressed')).toBe('false');
+    buttonEvent('sfx', 'click');
+    expect(audio.setMuted).toHaveBeenCalledExactlyOnceWith(false);
+    expect(sfx.textContent).toBe('SFX: ON');
+    expect(sfx.getAttribute('aria-pressed')).toBe('true');
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it('switches the right panel pill and keyboard hint to camera controls', () => {
     const { root, hud, buttonEvent, enqueue } = bindHud();
     const world = makeWorld({
@@ -102,14 +115,16 @@ describe('HUD state', () => {
   });
 
   it('distinguishes locked, unlockable, and open doors, and shows collected cards', () => {
-    const { root, hud } = bindHud();
+    const { root, hud, buttonEvent, enqueue } = bindHud();
     const el = id => root.querySelector(`#${id}`);
     const doors = createDoors([{ id: 'archive', x: 32, y: -50, w: 12, h: 100,
       hinge: 'top', keyColor: 'YELLOW', locked: true }]);
     const world = makeWorld({ doors, mission: createMission([terminal], { x: 200, y: 0 }) });
     hud.update(world, {}, levels);
     expect(el('mission-status').textContent).toBe('LOCKED (YELLOW KEY)');
-    expect(el('btn-open').disabled).toBe(true);
+    expect(el('btn-open')).toMatchObject({ textContent: 'LOCKED (YELLOW KEY)', disabled: false });
+    buttonEvent('open', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('open');
     expect(el('card-yellow').hidden).toBe(true);
     world.player.keycards = new Set(['YELLOW']);
     hud.update(world, {}, levels);
@@ -119,6 +134,20 @@ describe('HUD state', () => {
     doors[0].isOpen = true;
     hud.update(world, { touch: true }, levels);
     expect(el('btn-open').textContent).toBe('CLOSE');
+  });
+
+  it('allows dry-fire feedback from the FIRE pill only when the cooldown permits', () => {
+    const { root, hud, fireEvent, enqueue } = bindHud();
+    const world = makeWorld({ mission: createMission([], { x: 500, y: 0 }) });
+    world.player.ammo = 0;
+    hud.update(world, { touch: true }, levels);
+    expect(root.querySelector('#btn-fire').disabled).toBe(false);
+    fireEvent('click', { detail: 0 });
+    world.player.fireCooldown = 0.1;
+    hud.update(world, { touch: true }, levels);
+    expect(root.querySelector('#btn-fire').disabled).toBe(true);
+    fireEvent('click', { detail: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('fire', { usePointer: true });
   });
 
   it('unlocks and closes on press without rewriting the button on unchanged frames', () => {

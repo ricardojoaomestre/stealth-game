@@ -108,6 +108,7 @@ export function updateMission(world, dt, moving = false) {
       if (target.progress >= target.holdTime - EPSILON) {
         target.progress = target.holdTime;
         complete(target);
+        if (target.type === 'SABOTAGE') world.audio?.playPanelInteract();
       }
     }
   } else if ((!world.tutorial || world.tutorial.extractionReady) &&

@@ -155,6 +155,7 @@ function updateLunge(world, dt) {
     leaveBody(world, index, false);
     player.lunge = null;
     addTrauma(camera, CQC.trauma);
+    world.audio?.playTakedown();
   }
 }
 
@@ -197,6 +198,7 @@ export function reload(world) {
   player.focus = 0;
   if (tutorial?.stage === 'range') tutorial.rangeReloaded = true;
   emitSound(world, player.x, player.y, SOUND.reload, 'reload');
+  world.audio?.playReload();
 }
 
 export function fireShot(world, angle, random = Math.random) {
@@ -205,6 +207,7 @@ export function fireShot(world, angle, random = Math.random) {
   if (player.ammo === 0) {
     player.fireCooldown = WEAPON.dryCooldown;
     emitSound(world, player.x, player.y, SOUND.dry, 'dry');
+    world.audio?.playDryFire();
     return 'dry';
   }
 
@@ -236,6 +239,7 @@ export function fireShot(world, angle, random = Math.random) {
   addTrauma(camera, profile.trauma);
   const sound = player.suppressed ? 'suppressed' : 'loud';
   emitSound(world, player.x, player.y, profile.sound, sound);
+  world.audio?.playGunshot(player.suppressed);
   return sound;
 }
 
@@ -281,6 +285,7 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
   if (kind === 'bullseye' && (!hit.requiresSuppressor || bullet.suppressed)) {
     hit.destroyed = true;
     emitSound(world, hit.x, hit.y, 26, 'impact');
+    world.audio?.playTargetHit();
     onTargetHit?.();
   } else if (kind === 'camera' && hit.shootable !== false && withinDamageRange(hit)) {
     disableCamera(world, hit);
@@ -292,7 +297,7 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
       guard.stun = GUARD.grazeStun;
       guard.seesPlayer = false;
       guard.alarmRun = null;
-      alertGuard(guard, origin, 'loud', { redirect: true });
+      alertGuard(world, guard, origin, 'loud', { redirect: true });
       rememberPlayerPosition(world, origin);
       recordDetection(world, guard);
     }

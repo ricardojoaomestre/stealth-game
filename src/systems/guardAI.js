@@ -117,12 +117,12 @@ function updatePatrol(world, guard, walls, dt) {
   }
 }
 
-function discoverBody(guard, bodies, walls, halfArc) {
+function discoverBody(world, guard, bodies, walls, halfArc) {
   const body = bodies.find(body => !guard.seenBodies?.has(body) &&
     visionSample(guard, body, walls, GUARD.bodyVisionRange, halfArc));
   if (!body) return;
   (guard.seenBodies ??= new Set()).add(body);
-  addSuspicion(guard, body, 'body', GUARD.bodySuspicion);
+  addSuspicion(world, guard, body, 'body', GUARD.bodySuspicion);
 }
 
 function face(guard, point, dt) {
@@ -175,6 +175,7 @@ function updateResponse(world, guard, walls, dt) {
       response.scanTime = 0;
       response.scanAngle = guard.angle;
       response.scanDirection *= -1;
+      world.audio?.playGuardSuspicious();
     }
   } else {
     // A weak clue still gets a complete scan even if its meter reaches the threshold early.
@@ -235,15 +236,15 @@ export function updateGuards(world, dt) {
       hasLineOfSight(guard.x, guard.y, player.x, player.y, walls);
     guard.seesPlayer = instinct || !!vision;
     if (instinct) {
-      if (guard.state !== 'ALERT') alertGuard(guard, player, 'player');
+      if (guard.state !== 'ALERT') alertGuard(world, guard, player, 'player');
       guard.alarmRun = null;
     } else if (vision) {
       const depth = clamp((vision.distance - GUARD.closeVisionRange) / Math.max(1, range - GUARD.closeVisionRange), 0, 1);
       const difficulty = Math.max(depth, vision.offset / halfArc);
       const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
-      if (guard.state !== 'ALERT') addSuspicion(guard, player, 'player', dt / exposureTime);
+      if (guard.state !== 'ALERT') addSuspicion(world, guard, player, 'player', dt / exposureTime);
     } else if (guard.state === 'PATROL') {
-      discoverBody(guard, bodies, walls, halfArc);
+      discoverBody(world, guard, bodies, walls, halfArc);
     }
     if (guard.seesPlayer && guard.state === 'ALERT') {
       setGuardTarget(guard, player, 'player');

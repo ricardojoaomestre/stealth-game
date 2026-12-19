@@ -48,8 +48,8 @@ export const guardVisionHalfArc = (world, guard) =>
 export const canUseAlarm = (world, panel) =>
   !panel.linkedCameraId && !panel.sabotaged && !facilityAlarmActive(world);
 
-function dispatch(guard, point) {
-  alertGuard(guard, point, 'dispatch', { redirect: true });
+function dispatch(world, guard, point) {
+  alertGuard(world, guard, point, 'dispatch', { redirect: true });
 }
 
 function pulseCamera(world, camera) {
@@ -59,7 +59,7 @@ function pulseCamera(world, camera) {
   if (mission) mission.metrics.detections++;
   showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
   for (const guard of world.guards) {
-    if (distance(camera, guard) <= cameraConfig.pulseRadius) dispatch(guard, player);
+    if (distance(camera, guard) <= cameraConfig.pulseRadius) dispatch(world, guard, player);
   }
 }
 
@@ -131,7 +131,7 @@ export function triggerFacilityAlarm(world, guard) {
   const point = security.lastKnownPosition ?? guard.target;
   for (const responder of world.guards) {
     responder.alarmRun = null;
-    dispatch(responder, point);
+    dispatch(world, responder, point);
   }
 }
 
@@ -162,6 +162,7 @@ export function startSabotage(world) {
   if (panel.linkedCameraId) {
     powerDown(world.security.cameras.find(camera => camera.id === panel.linkedCameraId));
     panel.sabotaged = true;
+    world.audio?.playPanelInteract();
     return true;
   }
   world.security.sabotage ??= { panel, elapsed: 0 };
@@ -180,6 +181,7 @@ export function updateSecurity(world, dt) {
       if (sabotage.elapsed >= panelConfig.sabotageTime - 1e-9) {
         sabotage.panel.sabotaged = true;
         security.sabotage = null;
+        world.audio?.playPanelInteract();
       }
     }
   }

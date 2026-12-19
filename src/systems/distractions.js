@@ -92,6 +92,7 @@ export function throwCoin(world, aim, view) {
   if (player.coins <= 0 || player.lunge) return false;
   world.coins.push(launch(player, aim, view));
   player.coins--;
+  world.audio?.playCoinToss();
   return true;
 }
 
@@ -109,6 +110,7 @@ export function updateDistractions(world, dt, playClink) {
     }
     coins.splice(i, 1);
     emitSound(world, coin.x, coin.y, SOUND.coin, 'coin');
+    world.audio?.playCoinLand();
     playClink?.();
   }
 }

@@ -51,16 +51,22 @@ function doorwayOccupied({ player, guards }, door) {
 export function interactDoor(world, door = doorCandidate(world)) {
   if (!door || world.player.lunge) return false;
   const action = doorAction(world, door);
-  if (action === 'LOCKED' || (action === 'CLOSE' && (door.stayOpen || doorwayOccupied(world, door))) ||
-      (action === 'OPEN' && door.quietOnly && world.player.speed > MOVEMENT.silentWalkCap)) return true;
+  const loud = world.player.speed > MOVEMENT.silentWalkCap;
+  if (action === 'LOCKED') {
+    world.audio?.playLockedBuzz();
+    return true;
+  }
+  if ((action === 'CLOSE' && (door.stayOpen || doorwayOccupied(world, door))) ||
+      (action === 'OPEN' && door.quietOnly && loud)) return true;
   door.locked = false;
   door.isOpen = action !== 'CLOSE';
   door.openedBy = null;
   if (door.isOpen) door.playerOpened = true;
-  if (world.player.speed > MOVEMENT.silentWalkCap) {
+  if (loud) {
     const { x, y } = doorCenter(door);
     emitSound(world, x, y, DOOR.noiseRadius, 'door');
   }
+  world.audio?.playDoor(door.isOpen, loud);
   return true;
 }
 
@@ -102,6 +108,7 @@ export function updateDoors(world, dt) {
         !hasLineOfSight(player.x, player.y, card.x, card.y, walls)) continue;
     (player.keycards ??= new Set()).add(card.color);
     keycards.splice(i, 1);
+    world.audio?.playKeyPickup();
   }
 }
 

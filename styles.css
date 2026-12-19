@@ -267,8 +267,10 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 .sandbox-option { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; }
 .settings { display: grid; gap: 5px; }
 .aim-setting { margin-bottom: 12px; }
+.general-settings { grid-template-columns: minmax(0, 1fr) auto; }
 .settings button { padding: 0 10px; min-height: 40px; border-radius: 6px; text-align: left; }
 .settings button[aria-pressed="true"] { border-color: #4ade80; }
+#btn-sfx { min-width: 82px; text-align: center; }
 
 #mission-summary {
   position: fixed;

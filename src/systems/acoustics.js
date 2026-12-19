@@ -35,7 +35,7 @@ export function emitSound(world, x, y, maxRadius, kind) {
     const gain = center + (edge - center) * distance / maxRadius;
     // Breaking a camera draws an investigation; it is not itself a confirmed threat.
     const increase = kind === 'shatter' ? Math.max(0, gain - guard.suspicion) : gain;
-    if (increase > 0) addSuspicion(guard, point, kind, increase);
+    if (increase > 0) addSuspicion(world, guard, point, kind, increase);
   }
   if (heard && kind === 'loud') rememberPlayerPosition(world, point);
 }
@@ -54,6 +54,7 @@ export function updateFootsteps(world, dt) {
   const loudness = clamp((player.speed - SOUND.stepThreshold) / (MOVEMENT.maxRunSpeed - SOUND.stepThreshold), 0, 1);
   const radius = SOUND.stepMin + (SOUND.stepMax - SOUND.stepMin) * loudness;
   emitSound(world, player.x, player.y, radius, 'step');
+  world.audio?.playFootstep(true);
 }
 
 export function updateRipples(ripples, dt) {

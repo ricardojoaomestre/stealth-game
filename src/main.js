@@ -4,7 +4,7 @@ import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
 import { updateRipples } from './systems/acoustics.js';
-import { createGameAudio } from './systems/audio.js';
+import { createGameAudio } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { drawDoors, drawKeycards, interactDoor, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
@@ -14,7 +14,7 @@ import {
   drawTargets, fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
 import {
-  drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, startSabotage, updateSecurity,
+  drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, startSabotage, updateSecurity,
 } from './systems/securitySystem.js';
 import { drawTutorialMarker, tutorialPrompt, updateTutorial } from './systems/tutorialSystem.js';
 import { createVisibility, drawAmbientShadow, drawPeekSightline, drawSightLight, visibilityPath } from './systems/visibilitySystem.js';
@@ -23,17 +23,11 @@ import { createHud } from './ui/hud.js';
 const canvas = document.querySelector('#game');
 const hudArea = document.querySelector('.hud-area');
 const ctx = canvas.getContext('2d');
-const hud = createHud();
 const audio = createGameAudio();
+const hud = createHud(document, { audio });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
 const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer, touch: coarse.matches });
-// Unlock during a gesture, before the simulation consumes an action on the next tick.
-window.addEventListener('pointerdown', event => { if (event.pointerType === 'mouse') audio.unlock(); }, true);
-window.addEventListener('pointerup', audio.unlock, true);
-window.addEventListener('touchend', audio.unlock, { capture: true, passive: true });
-window.addEventListener('keydown', audio.unlock, true);
-window.addEventListener('click', audio.unlock, true);
 const coarsePortrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
 const viewport = { width: window.innerWidth, height: window.innerHeight };
 const levels = createLevelManager(viewport);
@@ -42,6 +36,11 @@ let view = cameraView(world.camera, motion.matches);
 let rotationRequired = false;
 let last = null;
 let accumulator = 0;
+
+function syncAlarmAudio() {
+  audio.playAlarmSiren(!rotationRequired && !document.hidden &&
+    !missionEnded(world.mission) && facilityAlarmActive(world));
+}
 
 function syncRotationPause() {
   const portrait = window.innerHeight > window.innerWidth;
@@ -53,11 +52,14 @@ function syncRotationPause() {
     input.reset();
     last = null;
     accumulator = 0;
+    syncAlarmAudio();
   }
 }
 
 function showLevel(focus = true) {
+  audio.reset();
   world = levels.world;
+  world.audio = audio;
   view = cameraView(world.camera, motion.matches);
   input.reset();
   hud.showLevel(levels, focus);
@@ -140,7 +142,7 @@ function tick(now, dt) {
       case 'fire': {
         // Use the gesture's direction at trigger time, including a fast flick across the ring.
         const { angle } = resolveAim(world, action.aim, view, action.aiming);
-        audio.shot(fireShot(world, angle));
+        fireShot(world, angle);
         break;
       }
     }
@@ -150,8 +152,8 @@ function tick(now, dt) {
   const aiming = input.isAiming();
   const { x, y } = world.player;
   updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
-  updateBullets(world, dt, audio.thud);
-  updateDistractions(world, dt, audio.clink);
+  updateBullets(world, dt);
+  updateDistractions(world, dt);
   updateSecurity(world, dt);
   updateGuards(world, dt);
   updateDoors(world, dt);
@@ -404,6 +406,7 @@ function render(now) {
 document.addEventListener('visibilitychange', () => {
   last = null;
   accumulator = 0;
+  syncAlarmAudio();
 });
 
 function frame(now) {
@@ -415,6 +418,7 @@ function frame(now) {
     tick(now, LOOP.step);
     accumulator -= LOOP.step;
   }
+  syncAlarmAudio();
   if (!rotationRequired) render(now);
   requestAnimationFrame(frame);
 }
