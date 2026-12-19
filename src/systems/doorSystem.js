@@ -24,10 +24,11 @@ export function doorCandidate(world) {
   let best = null, nearest = DOOR.reach;
   for (const door of world.doors ?? []) {
     if (door.stayOpen && door.isOpen) continue;
-    const x = clamp(player.x, door.x, door.x + door.w);
-    const y = clamp(player.y, door.y, door.y + door.h);
-    const distance = Math.hypot(player.x - x, player.y - y);
-    if (distance > nearest || !hasLineOfSight(player.x, player.y, x, y, obstacles.filter(wall => wall !== door))) continue;
+    const closestX = clamp(player.x, door.x, door.x + door.w);
+    const closestY = clamp(player.y, door.y, door.y + door.h);
+    const distance = Math.hypot(player.x - closestX, player.y - closestY);
+    if (distance > nearest || !hasLineOfSight(player.x, player.y, closestX, closestY,
+      obstacles.filter(wall => wall !== door))) continue;
     best = door;
     nearest = distance;
   }

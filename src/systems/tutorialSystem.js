@@ -133,29 +133,29 @@ export function tutorialPrompt(world, touch) {
 
   switch (stage) {
     case 'walk':
-      return show(1, `Walk silently toward the marker: ${key('WASD without Shift', 'left stick inside the dashed ring')}.`,
+      return show(1, key('Walk to the marker with WASD (no Shift).', 'Keep the left stick inside the dashed ring.'),
         course.walk, 'WALK');
     case 'run':
-      return show(1, `Try running: ${key('hold Shift while moving', 'push the left stick all the way out')}.`, course.run, 'RUN');
+      return show(1, key('Hold Shift and move to run.', 'Push the left stick all the way out.'), course.run, 'RUN');
     case 'movementExit':
-      return show(1, 'Movement check complete. Walk ahead to Door 1.', doorCenter(door(world, 'movement-gate')), 'WAY FORWARD');
+      return show(1, 'Walk ahead to Door 1.', doorCenter(door(world, 'movement-gate')), 'WAY FORWARD');
     case 'door':
-      return exit(2, 'door_1', 'Door 1', 'Stop by the door, then ');
+      return exit(2, 'door_1', 'Door 1', 'Stop, then ');
     case 'peek':
-      return show(3, `Stand at the marked corner and face right. Hold ${key('E', 'the left PEEK pill')} to reveal the camera and panel.`,
+      return show(3, `Face right at the corner. Hold ${key('E to peek', 'left PEEK')}.`,
         course.peek, 'PEEK POINT');
     case 'camera': {
       const panel = cameraPanel(world);
-      return show(3, `Wait for the camera to sweep away. Sneak around the corner and ${key('press F', 'tap DISABLE CAM')} by the panel.`,
+      return show(3, `Camera turned away? Sneak in and ${key('press F', 'tap DISABLE CAM')}.`,
         { x: panel.x, y: panel.y - 34 }, 'CAMERA CONTROL');
     }
     case 'cameraExit':
       return exit(3, 'door_3', 'Door 3', 'Camera offline; ');
     case 'range': {
       const hits = world.targets.filter(target => target.destroyed).length;
-      const aim = key('Hold LMB or Space to steady, then release to shoot', 'Steady with the right stick, then tap the left FIRE pill');
+      const aim = key('Hold LMB or Space to aim; release to fire', 'Aim with the right stick. Tap FIRE');
       const text = !player.ammo
-        ? `Magazine empty. ${key('Press R', 'Tap the right RLD pill')} to reload.`
+        ? `Empty mag. ${key('Press R', 'Tap RLD')} to reload.`
         : !player.suppressed
           ? `Turn on the suppressor ${key('with Q', 'in the Controls menu')}.`
           : `${aim} (${hits}/${world.targets.length} targets).`;
@@ -164,21 +164,21 @@ export function tutorialPrompt(world, touch) {
     case 'rangeExit':
       return exit(4, 'door_4', 'Door 4', 'Range clear; ');
     case 'takedown':
-      return show(5, world.keycards.length ? 'Walk over the dropped Yellow Keycard.' :
-        `Walk silently into the guard’s rear wedge, then ${key('press F', 'tap the right TAKEDOWN pill')} to take his Yellow Keycard.`);
+      return show(5, world.keycards.length ? 'Pick up the Yellow Keycard.' :
+        `Sneak into the guard’s rear wedge. ${key('Press F', 'Tap TAKEDOWN')}.`);
     case 'yellowDoor':
-      return exit(5, 'door_5', 'Door 5', 'Yellow Keycard acquired; ', true);
+      return exit(5, 'door_5', 'Door 5', 'Keycard ready; ', true);
     case 'coin': {
       const guard = coinGuard(world);
       if (goodBait(guard, course) || world.coins.length) return show(6, 'Wait for the guard to leave the door.', course.bait, 'ALCOVE');
       const atLine = near(player, course.throwLine, 28);
-      return show(6, `From the throw line, aim into the side alcove and ${key('press G', 'tap the left COIN pill')}.`,
+      return show(6, `Aim into the alcove from the line; ${key('press G', 'tap left COIN')}.`,
         atLine ? course.bait : course.throwLine, atLine ? 'ALCOVE' : 'THROW LINE');
     }
     case 'finalDoor':
-      return exit(6, 'door_6', 'Door 6', 'Walk quietly past the guard on the lower side, then ');
+      return exit(6, 'door_6', 'Door 6', 'Sneak below the guard, then ');
     case 'extraction':
-      return show(null, 'Reach the green extraction zone to complete training.');
+      return show(null, 'Reach the green extraction zone.');
   }
 }
 

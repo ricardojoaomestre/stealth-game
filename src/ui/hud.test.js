@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDoors } from '../systems/doorSystem.js';
+import { createDoors, interactDoor } from '../systems/doorSystem.js';
 import { createMission } from '../systems/missionSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
@@ -32,8 +32,11 @@ function bindHud() {
   const setPeekHeld = vi.fn();
   const hud = createHud(root);
   hud.bind(enqueue, { next() {}, replay() {} }, setPeekHeld);
-  function buttonEvent(button, type, fields) {
-    root.querySelector(`#btn-${button}`).dispatchEvent(Object.assign(new Event(type), fields));
+  function buttonEvent(button, type, { timeStamp, ...fields } = {}) {
+    const event = Object.assign(new Event(type, { cancelable: true, bubbles: true }), fields);
+    if (timeStamp !== undefined) Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    root.querySelector(`#btn-${button}`).dispatchEvent(event);
+    return event;
   }
   return { root, hud, enqueue, setPeekHeld, buttonEvent, fireEvent: (...args) => buttonEvent('fire', ...args) };
 }
@@ -118,6 +121,35 @@ describe('HUD state', () => {
     expect(el('btn-open').textContent).toBe('CLOSE');
   });
 
+  it('unlocks and closes on press without rewriting the button on unchanged frames', () => {
+    const { root, hud, buttonEvent, enqueue } = bindHud();
+    const doors = createDoors([{ x: 54, y: -50, w: 12, h: 100, keyColor: 'YELLOW', locked: true }]);
+    const world = makeWorld({ doors, mission: createMission([terminal], { x: 200, y: 0 }) });
+    world.player.keycards = new Set(['YELLOW']);
+    enqueue.mockImplementation(action => { if (action === 'open') interactDoor(world); });
+    const button = root.querySelector('#btn-open');
+    let label;
+    const setLabel = vi.fn(value => { label = value; });
+    Object.defineProperty(button, 'textContent', { get: () => label, set: setLabel });
+    const update = () => hud.update(world, { touch: true }, levels);
+    update();
+    update();
+    expect(setLabel.mock.calls).toEqual([['UNLOCK']]);
+
+    const touch = { pointerType: 'touch', button: 0, pointerId: 7, isPrimary: false };
+    buttonEvent('open', 'pointerdown', { ...touch, timeStamp: 100 });
+    expect(doors[0]).toMatchObject({ isOpen: true, locked: false });
+    update();
+    buttonEvent('open', 'touchstart', { timeStamp: 101 });
+    buttonEvent('open', 'click', { detail: 1, timeStamp: 349 });
+    expect(doors[0].isOpen).toBe(true);
+
+    buttonEvent('open', 'pointerdown', { ...touch, timeStamp: 350 });
+    expect(doors[0].isOpen).toBe(false);
+    update();
+    expect(setLabel.mock.calls).toEqual([['UNLOCK'], ['CLOSE'], ['OPEN']]);
+  });
+
   it('updates touch actions and desktop prompts together', () => {
     const { root, hud } = bindHud();
     const world = makeWorld({ mission: createMission([terminal], { x: 200, y: 0, radius: 40 }) });
@@ -165,7 +197,17 @@ describe('HUD state', () => {
 });
 
 describe('touch action dock', () => {
-  it.each(['takedown', 'reload', 'hack', 'open'])('accepts a secondary touch for %s without firing twice', action => {
+  it.each(['open', 'takedown', 'sabotage', 'hack', 'fire', 'reload', 'coin', 'peek'])
+    ('keeps %s presses from bubbling to playfield input', action => {
+      const { buttonEvent } = bindHud();
+      for (const type of ['pointerdown', 'touchstart']) {
+        const stopPropagation = vi.fn();
+        buttonEvent(action, type, { stopPropagation });
+        expect(stopPropagation).toHaveBeenCalledOnce();
+      }
+    });
+
+  it.each(['takedown', 'reload', 'hack'])('accepts a secondary touch for %s without firing twice', action => {
     const { buttonEvent, enqueue } = bindHud();
     const touch = { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX: 50, clientY: 35 };
     buttonEvent(action, 'pointerdown', touch);
@@ -173,6 +215,20 @@ describe('touch action dock', () => {
     expect(enqueue).toHaveBeenCalledExactlyOnceWith(action);
     buttonEvent(action, 'click', { pointerType: 'touch', detail: 1 });
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports touchstart-only door taps and keyboard activation without duplicating long touches', () => {
+    const { root, buttonEvent, enqueue } = bindHud();
+    expect(buttonEvent('open', 'touchstart', { timeStamp: 100 }).defaultPrevented).toBe(true);
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('open');
+    buttonEvent('open', 'click', { detail: 0, timeStamp: 200 });
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    buttonEvent('open', 'click', { pointerType: 'touch', detail: 1, timeStamp: 600 });
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    root.querySelector('#btn-open').disabled = true;
+    buttonEvent('open', 'touchstart', { timeStamp: 700 });
+    buttonEvent('open', 'click', { detail: 0, timeStamp: 701 });
+    expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
   it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('holds peek until %s without toggling or firing', type => {

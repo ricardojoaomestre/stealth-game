@@ -75,6 +75,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
   }
 
   function onPointerDown(event) {
+    if (event.target !== canvas) return;
     const playfieldMouse = event.pointerType !== 'touch';
     if (playfieldMouse && (event.button !== 0 || mouse.id !== null)) return;
     const point = localPoint(event);
@@ -186,7 +187,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
   canvas.addEventListener('lostpointercapture', event => endPointer(event, true));
   // mousedown also sees the right button if the left button is already held to aim.
   canvas.addEventListener('mousedown', event => {
-    if (event.button !== 2) return;
+    if (event.target !== canvas || event.button !== 2) return;
     const { x, y } = localPoint(event);
     onPlayfieldPress?.();
     canvas.focus({ preventScroll: true });

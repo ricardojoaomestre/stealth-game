@@ -23,6 +23,8 @@ function formatElapsed(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+const isTouchClick = event => event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+
 function bindTap(button, activate) {
   const touches = new Set();
   let touchRelease = -Infinity;
@@ -43,9 +45,32 @@ function bindTap(button, activate) {
   });
   button.addEventListener('click', event => {
     if (button.disabled) return;
-    const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+    const touch = isTouchClick(event);
     if (event.detail > 0 && (touch || !event.pointerType) && event.timeStamp - touchRelease < 500) return;
     activate(touch);
+  });
+}
+
+function bindOpen(button, activate) {
+  const debounceMs = 250;
+  let lastPress = -Infinity;
+  const press = event => {
+    if (button.disabled || event.timeStamp - lastPress < debounceMs) return;
+    lastPress = event.timeStamp;
+    activate();
+  };
+  button.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' && event.button === 0) press(event);
+  });
+  button.addEventListener('touchstart', event => {
+    // Suppress compatibility mouse events even if the finger stays down past the debounce.
+    event.preventDefault();
+    press(event);
+  }, { passive: false });
+  button.addEventListener('click', event => {
+    if (button.disabled || (event.detail > 0 && (isTouchClick(event) ||
+        event.timeStamp - lastPress < debounceMs))) return;
+    activate();
   });
 }
 
@@ -219,6 +244,11 @@ export function createHud(root = document) {
       intro.hidden = !!levels.world.tutorial;
     },
     bind(enqueue, progression, setPeekHeld = () => {}) {
+      const stopPress = event => event.stopPropagation();
+      for (const { button } of Object.values(actions)) {
+        button.addEventListener('pointerdown', stopPress);
+        button.addEventListener('touchstart', stopPress, { passive: true });
+      }
       releasePeek = bindHold(root, actions.peek.button, setPeekHeld);
       select.addEventListener('change', () => progression.select(select.value));
       sandbox.addEventListener('change', () => progression.sandbox(sandbox.checked));
@@ -246,9 +276,10 @@ export function createHud(root = document) {
         showDebrief();
         levelSelect.focus();
       });
-      for (const action of ['takedown', 'reload', 'hack', 'open']) {
+      for (const action of ['takedown', 'reload', 'hack']) {
         bindTap(actions[action].button, () => enqueue(action));
       }
+      bindOpen(actions.open.button, () => enqueue('open'));
       for (const [button, action] of [
         [outerRing, 'outerRingMode'],
         [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
@@ -273,8 +304,9 @@ export function createHud(root = document) {
       const alarm = facilityAlarmActive(world);
       const playing = !missionEnded(mission);
       root.documentElement?.classList.toggle('using-touch', !!touch);
-      guide.hidden = !training || !playing;
-      if (training) {
+      const showGuide = !!training && playing;
+      if (guide.hidden === showGuide) guide.hidden = !showGuide;
+      if (showGuide) {
         badge(step, training.title);
         badge(instruction, training.text);
       }

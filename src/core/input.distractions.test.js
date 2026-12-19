@@ -57,6 +57,19 @@ describe('playfield input', () => {
     expect(input.drainActions()).toEqual([{ type: 'throwCoin', aim: { kind: 'pointer', x: 90, y: 180 } }]);
   });
 
+  it('only captures joystick presses that start on the playfield itself', () => {
+    const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };
+    const press = Object.assign(new Event('pointerdown', { bubbles: true }), touch);
+    Object.defineProperty(press, 'target', { value: new EventTarget() });
+    canvas.dispatchEvent(press);
+    expect(input.sticks.aim.id).toBeNull();
+    expect(canvas.hasPointerCapture(touch.pointerId)).toBe(false);
+
+    dispatch(canvas, 'pointerdown', touch);
+    expect(input.sticks.aim.id).toBe(touch.pointerId);
+    expect(canvas.hasPointerCapture(touch.pointerId)).toBe(true);
+  });
+
   it('snapshots a mobile stick vector and ignores stale mouse aim for the pill', () => {
     dispatch(canvas, 'pointermove', { pointerType: 'mouse', clientX: 120, clientY: 200 });
     const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };

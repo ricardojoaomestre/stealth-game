@@ -121,7 +121,7 @@ export const SECURITY = {
   },
 };
 
-export const DOOR = { reach: 48, noiseRadius: 140, closeDelay: 2.5, swingTime: 0.24, pickupRadius: 30 };
+export const DOOR = { reach: 54, noiseRadius: 140, closeDelay: 2.5, swingTime: 0.24, pickupRadius: 30 };
 
 export const SOUND = {
   scuffle: 45,

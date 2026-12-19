@@ -13,6 +13,21 @@ const frame = [{ x: 0, y: -500, w: 12, h: 450 }, { x: 0, y: 50, w: 12, h: 450 }]
 const walking = { movement: { x: 1, y: 0, tilt: 1, silent: true }, aim: { kind: 'auto' } };
 
 describe('interactive doors', () => {
+  it.each([
+    [{ x: 0, y: 0, w: 12, h: 100 }, { x: -54, y: 95 }, 'x'],
+    [{ x: 0, y: 0, w: 100, h: 12 }, { x: 95, y: -54 }, 'y'],
+  ])('reaches either orientation up to 54px from the nearest edge (%o)', (spec, position, axis) => {
+    const [door] = createDoors([spec]);
+    const player = makePlayer(position);
+    const world = makeWorld({ player, doors: [door] });
+    expect(doorCandidate(world)).toBe(door);
+    expect(interactDoor(world)).toBe(true);
+    expect(door.isOpen).toBe(true);
+    player[axis] -= 0.1;
+    expect(doorCandidate(world)).toBeNull();
+    expect(interactDoor(world)).toBe(false);
+  });
+
   it('uses the same closed geometry for movement, bullets and all three sightlines', () => {
     const player = makePlayer({ x: -40, focus: 1 });
     const guard = makeGuard({ x: 138, angle: Math.PI, baseAngle: Math.PI });
