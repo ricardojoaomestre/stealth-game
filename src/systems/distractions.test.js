@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DISTRACTION, GUARD, SOUND } from '../config.js';
 import { circleAabb } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
+import level1 from '../entities/levels/level1.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
 import { coinTrajectory, throwCoin, updateDistractions } from './distractions.js';
@@ -15,13 +16,13 @@ const pointer = (x, y) => ({ kind: 'pointer', x, y });
 describe('distraction flight', () => {
   it('spends three coins per scenario and clears in-flight coins on reset', () => {
     const viewport = { width: 400, height: 800 };
-    const world = createScenario(viewport);
+    const world = createScenario(viewport, { level: level1 });
     for (let i = 0; i < 3; i++) expect(throwCoin(world, facing, view)).toBe(true);
     expect(throwCoin(world, facing, view)).toBe(false);
     expect(world.player.coins).toBe(0);
     expect(world.coins).toHaveLength(3);
     expect(coinTrajectory(world, pointer(280, 0), view)).toEqual([]);
-    const reset = createScenario(viewport);
+    const reset = createScenario(viewport, { level: level1 });
     expect(reset.player.coins).toBe(3);
     expect(reset.coins).toHaveLength(0);
   });

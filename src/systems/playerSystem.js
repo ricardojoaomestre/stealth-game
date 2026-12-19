@@ -2,14 +2,13 @@ import { AIM, CQC, GUARD, INPUT, MOVEMENT, SECURITY, SOUND, WEAPON } from '../co
 import { addTrauma, screenToWorld } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
-  moveCircle, segmentAabbTime, segmentCircleTime,
+  moveCircle, segmentAabbTime, segmentCircleTime, TAU,
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
 import { dropKeycard, solidObstacles } from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { disableCamera } from './securitySystem.js';
-import { trainingShotAllowed } from './tutorialSystem.js';
 import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
@@ -22,13 +21,30 @@ export function resolveAim(world, input, view, aiming = false) {
     ? bearing(point)
     : input.kind === 'angle' ? input.angle : player.angle;
 
-  if (!aiming || !player.autoLockEnabled) return { angle, target: null };
+  if (!aiming || (!player.autoLockEnabled && !world.targets?.length)) return { angle, target: null };
 
   const walls = solidObstacles(world);
-  const visible = visibleGuards(world, AIM.range, angle);
+  // The range's narrow magnetic assist is independent of snapping to live enemies.
+  const assistArc = 0.18;
+  let bullseye = null, offset = assistArc;
+  for (const target of world.targets ?? []) {
+    if (target.destroyed || Math.hypot(target.x - player.x, target.y - player.y) > AIM.range ||
+        !hasLineOfSight(player.x, player.y, target.x, target.y, walls)) continue;
+    const gap = Math.abs(angleDiff(angle, bearing(target)));
+    if (gap >= offset) continue;
+    bullseye = target;
+    offset = gap;
+  }
+  if (bullseye) {
+    const ratio = 1 - offset / assistArc;
+    return { angle: lerpAngle(angle, bearing(bullseye), ratio * ratio * (3 - 2 * ratio)), target: bullseye };
+  }
+
+  if (!player.autoLockEnabled) return { angle, target: null };
+  const visible = visibleGuards(world, AIM.range, angle).filter(guard => guard.shootable !== false);
   const cameras = (world.security?.cameras ?? [])
     .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
-    .filter(({ camera, distance }) => !camera.disabled && distance <= AIM.range &&
+    .filter(({ camera, distance }) => !camera.disabled && camera.shootable !== false && distance <= AIM.range &&
       playerCanSee(player, camera, walls, player, angle))
     .sort((a, b) => a.distance - b.distance)
     .map(({ camera }) => camera);
@@ -40,9 +56,9 @@ export function resolveAim(world, input, view, aiming = false) {
   let target = null;
   let nearestArc = AIM.assistArc;
   for (const candidate of [...visible, ...cameras]) {
-    const offset = Math.abs(angleDiff(angle, bearing(candidate)));
-    if (offset >= nearestArc) continue;
-    nearestArc = offset;
+    const gap = Math.abs(angleDiff(angle, bearing(candidate)));
+    if (gap >= nearestArc) continue;
+    nearestArc = gap;
     target = candidate;
   }
   // Smooth pull toward the target, falling off to zero at the edge of the assist arc.
@@ -89,7 +105,6 @@ function cqcOpportunity(world) {
   let reach = CQC.reach;
   for (const guard of guards) {
     if (!canTakedown(guard)) continue;
-    if (guard.trainingRole && (guard.trainingRole !== 'coin-guard' || world.tutorial.step !== 3)) continue;
     const dx = player.x - guard.x;
     const dy = player.y - guard.y;
     const distance = Math.hypot(dx, dy);
@@ -168,13 +183,19 @@ export function updatePlayer(world, controls, dt) {
   updateFootsteps(world, dt);
 }
 
+export function canReload({ player, tutorial }) {
+  if (tutorial?.stage === 'range' && !tutorial.rangeReloaded && player.ammo > 0) return false;
+  return !player.lunge && player.ammo < WEAPON.magazine && player.reserve > 0;
+}
+
 export function reload(world) {
-  const { player } = world;
+  if (!canReload(world)) return;
+  const { player, tutorial } = world;
   const load = Math.min(WEAPON.magazine - player.ammo, player.reserve);
-  if (player.lunge || load <= 0) return;
   player.ammo += load;
   player.reserve -= load;
   player.focus = 0;
+  if (tutorial?.stage === 'range') tutorial.rangeReloaded = true;
   emitSound(world, player.x, player.y, SOUND.reload, 'reload');
 }
 
@@ -229,7 +250,7 @@ function leaveBody(world, index, lethal) {
   }
 }
 
-function advanceBullet(world, bullet, walls, step) {
+function advanceBullet(world, bullet, walls, step, onTargetHit) {
   const { guards } = world;
   const x = bullet.x + bullet.vx * step, y = bullet.y + bullet.vy * step;
   let impact = Infinity;
@@ -237,37 +258,36 @@ function advanceBullet(world, bullet, walls, step) {
     impact = Math.min(impact, segmentAabbTime(bullet.x, bullet.y, x, y, wall));
   }
 
-  let hit = -1;
-  for (let g = 0; g < guards.length; g++) {
-    const { x: gx, y: gy } = guards[g];
-    const t = segmentCircleTime(bullet.x, bullet.y, x, y, gx, gy, GUARD.hitRadius);
+  let hit, kind;
+  const consider = (target, radius, type) => {
+    const t = segmentCircleTime(bullet.x, bullet.y, x, y, target.x, target.y, radius);
     if (t < impact) {
-      hit = g;
+      hit = target;
+      kind = type;
       impact = t;
     }
-  }
-  let hitCamera = null;
+  };
+  for (const guard of guards) consider(guard, GUARD.hitRadius, 'guard');
   for (const camera of world.security?.cameras ?? []) {
-    if (camera.disabled) continue;
-    const t = segmentCircleTime(bullet.x, bullet.y, x, y, camera.x, camera.y, SECURITY.camera.hitRadius);
-    if (t < impact) {
-      hitCamera = camera;
-      impact = t;
-    }
+    if (!camera.disabled) consider(camera, SECURITY.camera.hitRadius, 'camera');
+  }
+  for (const target of world.targets ?? []) {
+    if (!target.destroyed) consider(target, target.radius, 'bullseye');
   }
 
   // Use the target center so the edge of a hitbox cannot extend lethal range.
   const origin = bullet.origin ?? world.player;
   const withinDamageRange = target => Math.hypot(target.x - origin.x, target.y - origin.y) <= WEAPON.lethalRange;
-  if (hitCamera) {
-    if (withinDamageRange(hitCamera)) disableCamera(world, hitCamera);
-    else emitSound(world, hitCamera.x, hitCamera.y, SOUND.impact, 'impact');
-  } else if (hit !== -1) {
-    const guard = guards[hit];
-    if (!trainingShotAllowed(world, guard, bullet)) return true;
+  if (kind === 'bullseye' && (!hit.requiresSuppressor || bullet.suppressed)) {
+    hit.destroyed = true;
+    emitSound(world, hit.x, hit.y, 26, 'impact');
+    onTargetHit?.();
+  } else if (kind === 'camera' && hit.shootable !== false && withinDamageRange(hit)) {
+    disableCamera(world, hit);
+  } else if (kind === 'guard' && hit.shootable !== false) {
+    const guard = hit;
     if (bullet.lethal && withinDamageRange(guard)) {
-      if (guard.trainingRole === 'final-target') world.tutorial.finalShot = true;
-      leaveBody(world, hit, true);
+      leaveBody(world, guards.indexOf(guard), true);
     } else {
       guard.stun = GUARD.grazeStun;
       guard.seesPlayer = false;
@@ -284,7 +304,7 @@ function advanceBullet(world, bullet, walls, step) {
   return impact !== Infinity;
 }
 
-export function updateBullets(world, dt) {
+export function updateBullets(world, dt, onTargetHit) {
   const { bullets } = world;
   const walls = solidObstacles(world);
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -302,12 +322,25 @@ export function updateBullets(world, dt) {
         bullet.drifted = true;
       }
       const step = bullet.drifted ? remaining : Math.min(remaining, (WEAPON.falloffStart - bullet.traveled) / speed);
-      hit = advanceBullet(world, bullet, walls, step);
+      hit = advanceBullet(world, bullet, walls, step, onTargetHit);
       bullet.traveled += speed * step;
       if (Math.abs(bullet.traveled - WEAPON.falloffStart) < 1e-9) bullet.traveled = WEAPON.falloffStart;
       bullet.life -= step;
       remaining -= step;
     }
     if (hit || bullet.life <= 1e-9 || bullet.traveled >= WEAPON.maxRange - 1e-9) bullets.splice(i, 1);
+  }
+}
+
+export function drawTargets(ctx, targets, isVisible) {
+  for (const target of targets) {
+    if (target.destroyed || !isVisible(target)) continue;
+    const { x, y, radius } = target;
+    for (const [scale, color] of [[1, '#fff'], [0.84, '#dc2626'], [0.62, '#fff'], [0.41, '#dc2626'], [0.2, '#fff']]) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * scale, 0, TAU);
+      ctx.fill();
+    }
   }
 }

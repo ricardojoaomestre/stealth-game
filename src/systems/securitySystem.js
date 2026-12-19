@@ -45,7 +45,8 @@ export function createSecurity(cameras = [], panels = []) {
 export const facilityAlarmActive = ({ security }) => security?.level === ALARM_LEVEL.FACILITY;
 export const guardVisionHalfArc = (world, guard) =>
   (guard?.visionHalfAngle ?? GUARD.visionHalfArc) * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
-export const canUseAlarm = (world, panel) => !panel.sabotaged && !facilityAlarmActive(world);
+export const canUseAlarm = (world, panel) =>
+  !panel.linkedCameraId && !panel.sabotaged && !facilityAlarmActive(world);
 
 function dispatch(guard, point) {
   alertGuard(guard, point, 'dispatch', { redirect: true });
@@ -86,11 +87,15 @@ function updateCamera(world, camera, dt) {
   }
 }
 
-export function disableCamera(world, camera) {
-  if (camera.disabled) return;
+function powerDown(camera) {
   camera.disabled = true;
   camera.suspicion = 0;
   camera.latched = false;
+}
+
+export function disableCamera(world, camera) {
+  if (camera.disabled || camera.shootable === false) return;
+  powerDown(camera);
   camera.sparks = cameraConfig.sparkDuration;
   emitSound(world, camera.x, camera.y, cameraConfig.shatterRadius, 'shatter');
 }
@@ -103,7 +108,7 @@ export function findAlarmRun(world, guard) {
   let bestDistance = Infinity;
   for (const panel of world.security?.panels ?? []) {
     const panelDistance = distance(guard, panel);
-    if (panel.trainingOnly || !canUseAlarm(world, panel) || panelDistance > panelConfig.dispatchRange ||
+    if (!canUseAlarm(world, panel) || panelDistance > panelConfig.dispatchRange ||
         panelDistance >= threatDistance || panelDistance >= bestDistance) continue;
     const approach = {
       x: panel.x + Math.cos(panel.angle) * panelConfig.standOff,
@@ -132,17 +137,21 @@ export function triggerFacilityAlarm(world, guard) {
 
 function inSabotageRange(world, panel) {
   const { player } = world;
-  return !panel.sabotaged && !player.lunge && distance(player, panel) <= panelConfig.sabotageRange &&
+  return !panel.sabotaged && !panel.interactionLocked && !player.lunge && distance(player, panel) <= panelConfig.sabotageRange &&
     hasLineOfSight(player.x, player.y, panel.x, panel.y, solidObstacles(world));
 }
 
 export function sabotageCandidate(world) {
-  if (facilityAlarmActive(world)) return null;
   let candidate = null;
+  let nearest = Infinity;
   for (const panel of world.security?.panels ?? []) {
-    if (inSabotageRange(world, panel) && (!candidate || distance(world.player, panel) < distance(world.player, candidate))) {
-      candidate = panel;
-    }
+    if (panel.linkedCameraId
+      ? !world.security.cameras.some(camera => camera.id === panel.linkedCameraId && !camera.disabled)
+      : !canUseAlarm(world, panel)) continue;
+    const gap = distance(world.player, panel);
+    if (gap >= nearest || !inSabotageRange(world, panel)) continue;
+    candidate = panel;
+    nearest = gap;
   }
   return candidate;
 }
@@ -150,6 +159,11 @@ export function sabotageCandidate(world) {
 export function startSabotage(world) {
   const panel = sabotageCandidate(world);
   if (!panel) return false;
+  if (panel.linkedCameraId) {
+    powerDown(world.security.cameras.find(camera => camera.id === panel.linkedCameraId));
+    panel.sabotaged = true;
+    return true;
+  }
   world.security.sabotage ??= { panel, elapsed: 0 };
   return true;
 }
@@ -207,7 +221,9 @@ export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
     ctx.strokeStyle = disabled ? '#71717a' : suspicion >= 1 ? '#fb7185' : '#67e8f9';
     ctx.strokeRect(-8, -5, 16, 10);
     ctx.fillStyle = ctx.strokeStyle;
-    if (!disabled) ctx.fillRect(6, -3, 5, 6);
+    if (!disabled && (reducedMotion || suspicion > 0 || (world.mission?.elapsed ?? 0) % 1 < 0.65)) {
+      ctx.fillRect(6, -3, 5, 6);
+    }
     ctx.restore();
     if (suspicion > 0) drawProgress(ctx, camera, 13, suspicion, suspicion >= 1 ? '#fb7185' : '#fde047');
     if (sparks > 0 && !reducedMotion) {
@@ -229,7 +245,8 @@ export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
     ctx.rotate(panel.angle);
     ctx.fillStyle = '#18181b';
     ctx.fillRect(-4, -10, 8, 20);
-    ctx.strokeStyle = panel.sabotaged ? '#71717a' : facilityAlarmActive(world) ? '#fb7185' : '#fbbf24';
+    ctx.strokeStyle = panel.sabotaged ? '#71717a' :
+      panel.linkedCameraId ? '#67e8f9' : facilityAlarmActive(world) ? '#fb7185' : '#fbbf24';
     ctx.strokeRect(-4, -10, 8, 20);
     ctx.fillStyle = ctx.strokeStyle;
     ctx.fillRect(-1, -3, 3, 6);

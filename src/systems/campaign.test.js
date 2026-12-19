@@ -27,8 +27,10 @@ describe('escalating campaign', () => {
     for (const [index, level] of LEVELS.entries()) {
       const world = createScenario(viewport, { level });
       expect(world.doors.length).toBeGreaterThan(0);
-      expect(world.guards.every(guard => (guard.visionRange ?? GUARD.visionRange) >= 340 &&
-        (guard.visionRange ?? GUARD.visionRange) <= 390)).toBe(true);
+      if (!world.tutorial) {
+        expect(world.guards.every(guard => (guard.visionRange ?? GUARD.visionRange) >= 340 &&
+          (guard.visionRange ?? GUARD.visionRange) <= 390)).toBe(true);
+      }
       expect(world.security.cameras.every(camera => camera.range === SECURITY.camera.range)).toBe(true);
       if (index >= 4) {
         expect([world.guards.length, world.security.cameras.length, world.security.panels.length, world.mission.objectives.length])

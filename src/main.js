@@ -11,7 +11,7 @@ import { canTakedown, updateGuards } from './systems/guardAI.js';
 import { createLevelManager } from './systems/levelManager.js';
 import { drawMission, drawMissionBearing, missionEnded, startObjectiveInteraction, updateMission } from './systems/missionSystem.js';
 import {
-  fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
+  drawTargets, fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
 import {
   drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, startSabotage, updateSecurity,
@@ -148,8 +148,9 @@ function tick(now, dt) {
 
   if (missionEnded(world.mission)) return;
   const aiming = input.isAiming();
+  const { x, y } = world.player;
   updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
-  updateBullets(world, dt);
+  updateBullets(world, dt, audio.thud);
   updateDistractions(world, dt, audio.clink);
   updateSecurity(world, dt);
   updateGuards(world, dt);
@@ -162,6 +163,8 @@ function tick(now, dt) {
   updateTutorial(world, {
     peeking: !!peek,
     origin: { x: world.player.x + world.camera.peekX, y: world.player.y + world.camera.peekY },
+    movement,
+    distance: Math.hypot(world.player.x - x, world.player.y - y),
   });
   updateMission(world, dt, moving);
   if (missionEnded(world.mission)) {
@@ -313,7 +316,7 @@ function drawStick(stick, color, r, threshold, highlight) {
 function render(now) {
   const { width, height } = viewport;
   if (!width || !height) return;
-  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, cqcCandidate, camera, tutorial } = world;
+  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, camera, tutorial } = world;
   const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
   const obstacles = solidObstacles(world);
   const { forward, peripheral, contains } = createVisibility(player, obstacles, origin);
@@ -345,7 +348,7 @@ function render(now) {
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
   }
   drawDoors(ctx, world.doors, motion.matches);
-  if (!tutorial || tutorial.finalShot) drawMission(ctx, mission, motion.matches);
+  if (!tutorial || tutorial.extractionReady) drawMission(ctx, mission, motion.matches);
   if (training) drawTutorialMarker(ctx, training);
 
   ctx.save();
@@ -371,10 +374,11 @@ function render(now) {
   for (const body of bodies) if (contains(body)) drawBody(body);
   drawKeycards(ctx, world.keycards, contains);
   drawSecurityDevices(ctx, world, motion.matches, contains);
+  drawTargets(ctx, targets, contains);
   for (const guard of visibleGuards) drawGuard(guard, world);
   const target = world.aimTarget;
-  if (aiming && target && contains(target) && !target.disabled && !cqcCandidate && !player.lunge &&
-      (guards.includes(target) || world.security.cameras.includes(target))) {
+  if (aiming && target && contains(target) && !target.disabled && !target.destroyed && !cqcCandidate && !player.lunge &&
+      (guards.includes(target) || world.security.cameras.includes(target) || targets.includes(target))) {
     const locked = isLocked(player);
     ring(target.x, target.y, 44 - player.focus * 24, locked ? '#4ade80' : '#fbbf24', locked ? 2.5 : 1.5);
   }

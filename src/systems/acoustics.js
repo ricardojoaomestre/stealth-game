@@ -32,9 +32,6 @@ export function emitSound(world, x, y, maxRadius, kind) {
     const distance = Math.hypot(guard.x - x, guard.y - y);
     if (distance > maxRadius) continue;
     heard = true;
-    if (kind === 'step' && guard.trainingRole === 'noise-monitor' && world.tutorial?.step === 0) {
-      world.tutorial.heardStep = true;
-    }
     const gain = center + (edge - center) * distance / maxRadius;
     // Breaking a camera draws an investigation; it is not itself a confirmed threat.
     const increase = kind === 'shatter' ? Math.max(0, gain - guard.suspicion) : gain;

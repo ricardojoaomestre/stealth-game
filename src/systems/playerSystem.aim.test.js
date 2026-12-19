@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
-import { resolveAim, updatePlayer } from './playerSystem.js';
+import { fireShot, resolveAim, updateBullets, updatePlayer } from './playerSystem.js';
 
 const view = { x: 0, y: 0 };
 const idle = { x: 0, y: 0, tilt: 0 };
@@ -75,5 +75,46 @@ describe('manual aim and opt-in auto-lock', () => {
     world.walls = [];
     expect(resolveAim(world, pointer, view, true).angle).toBeLessThan(Math.atan2(12, 100));
     expect(resolveAim(world, pointer, view, false).angle).toBe(Math.atan2(12, 100));
+  });
+});
+
+describe('bullseyes', () => {
+  const bullseye = (x, y = 0) => ({ id: `target-${x}`, x, y, radius: 16, destroyed: false });
+
+  it('assists only when aiming near a clear, intact bullseye without auto-lock', () => {
+    const target = bullseye(120);
+    const world = makeWorld({ player: makePlayer({ autoLockEnabled: false }), targets: [target] });
+    const aim = { kind: 'angle', angle: 0.1 };
+    expect(resolveAim(world, aim, view, true)).toMatchObject({ target });
+    expect(resolveAim(world, aim, view, true).angle).toBeLessThan(aim.angle);
+    expect(resolveAim(world, aim, view, false)).toEqual({ angle: 0.1, target: null });
+    expect(resolveAim(world, { kind: 'angle', angle: 0.4 }, view, true)).toEqual({ angle: 0.4, target: null });
+    world.walls = [{ x: 60, y: -30, w: 10, h: 60 }];
+    expect(resolveAim(world, aim, view, true)).toEqual({ angle: 0.1, target: null });
+    world.walls = [];
+    target.destroyed = true;
+    expect(resolveAim(world, aim, view, true)).toEqual({ angle: 0.1, target: null });
+  });
+
+  it('only hits the nearest intact target on the swept bullet path, after walls', () => {
+    const near = bullseye(120), far = bullseye(220);
+    const wall = { x: 60, y: -30, w: 10, h: 60 };
+    const world = makeWorld({ targets: [far, near], walls: [wall] });
+    const thud = vi.fn();
+    const shoot = () => {
+      world.player.fireCooldown = 0;
+      fireShot(world, 0, () => 0.5);
+      updateBullets(world, 0.25, thud);
+    };
+    shoot();
+    expect(thud).not.toHaveBeenCalled();
+    world.walls = [];
+    shoot();
+    expect(near.destroyed).toBe(true);
+    expect(far.destroyed).toBe(false);
+    expect(thud).toHaveBeenCalledTimes(1);
+    shoot();
+    expect(far.destroyed).toBe(true);
+    expect(thud).toHaveBeenCalledTimes(2);
   });
 });

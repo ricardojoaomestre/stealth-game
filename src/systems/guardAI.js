@@ -22,7 +22,7 @@ export function visibleGuards(world, range = AIM.range, angle = world.player.ang
 }
 
 const distracted = guard => guard.state === 'SUSPICIOUS' && guard.target?.kind === 'coin';
-export const canTakedown = guard => !guard.seesPlayer && !(guard.stun > 0) &&
+export const canTakedown = guard => guard.takedownAllowed !== false && !guard.seesPlayer && !(guard.stun > 0) &&
   (guard.state === 'PATROL' || distracted(guard));
 
 // Velocity stays on each validated route segment, so damping can't cut through a corner.

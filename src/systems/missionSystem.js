@@ -110,7 +110,7 @@ export function updateMission(world, dt, moving = false) {
         complete(target);
       }
     }
-  } else if ((!world.tutorial || world.tutorial.finalShot) &&
+  } else if ((!world.tutorial || world.tutorial.extractionReady) &&
       isInside(player, mission.extraction, solidObstacles(world))) {
     mission.phase = 'COMPLETE';
   }
@@ -164,7 +164,7 @@ export function drawMission(ctx, mission, reducedMotion) {
 
 export function drawMissionBearing(ctx, world, view, { width, height }, hudHeight) {
   const { mission, player } = world;
-  if (missionEnded(mission) || (world.tutorial && !world.tutorial.finalShot)) return;
+  if (missionEnded(mission) || (world.tutorial && !world.tutorial.extractionReady)) return;
   const extracting = mission.phase === 'EXTRACT';
   const target = extracting ? mission.extraction : currentObjective(world);
   if (!target) return;

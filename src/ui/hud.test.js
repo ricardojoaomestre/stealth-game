@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDoors } from '../systems/doorSystem.js';
 import { createMission } from '../systems/missionSystem.js';
+import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
 
@@ -78,6 +79,24 @@ describe('FIRE pill', () => {
 describe('HUD state', () => {
   const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
   const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
+
+  it('switches the right panel pill and keyboard hint to camera controls', () => {
+    const { root, hud, buttonEvent, enqueue } = bindHud();
+    const world = makeWorld({
+      mission: createMission([], { x: 500, y: 0 }),
+      security: createSecurity([{ id: 'cam_1', x: 110, y: 0, minAngle: 0, maxAngle: 0 }],
+        [{ x: 44, y: 0, linkedCameraId: 'cam_1' }]),
+    });
+    const el = id => root.querySelector(`#${id}`);
+    hud.update(world, { touch: true }, levels);
+    expect(el('btn-sabotage')).toMatchObject({ textContent: 'DISABLE CAM', hidden: false, disabled: false });
+    expect(el('sabotage-label').textContent).toBe('Disable camera');
+    buttonEvent('sabotage', 'pointerdown', { pointerType: 'touch', button: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('sabotage');
+    world.player.x = -1;
+    hud.update(world, { touch: true }, levels);
+    expect(el('btn-sabotage')).toMatchObject({ hidden: true, disabled: true });
+  });
 
   it('distinguishes locked, unlockable, and open doors, and shows collected cards', () => {
     const { root, hud } = bindHud();

@@ -1,9 +1,9 @@
-import { SECURITY, WEAPON } from '../config.js';
+import { SECURITY } from '../config.js';
 import { isFootstepLoud } from '../systems/acoustics.js';
 import { doorAction, doorCandidate, KEY_COLORS } from '../systems/doorSystem.js';
 import { hasAlertSight } from '../systems/guardAwareness.js';
 import { currentObjective, missionEnded, objectiveInReach, stealthRating } from '../systems/missionSystem.js';
-import { isLocked } from '../systems/playerSystem.js';
+import { canReload, isLocked } from '../systems/playerSystem.js';
 import { facilityAlarmActive, sabotageCandidate } from '../systems/securitySystem.js';
 
 function badge(element, text, tone = '') {
@@ -111,6 +111,7 @@ export function createHud(root = document) {
   const instruction = byId('tutorial-instruction');
   const openKey = byId('open-key');
   const openLabel = byId('open-label');
+  const sabotageLabel = byId('sabotage-label');
   const objective = byId('mission-status');
   const summary = byId('mission-summary');
   const debrief = byId('summary-debrief');
@@ -311,17 +312,24 @@ export function createHud(root = document) {
       actionState('fire', free && player.ammo > 0 && player.fireCooldown <= 0);
       actionState('peek', free && !!world.peekCandidate);
       actionState('coin', free && player.coins > 0);
-      actionState('reload', free && player.ammo < WEAPON.magazine && player.reserve > 0);
+      actionState('reload', free && canReload(world));
       actionState('takedown', free && !!cqcCandidate, true);
       const sabotage = actions.sabotage.button;
-      actionState('sabotage', free && !!(security?.sabotage || sabotageCandidate(world)), true);
+      const panel = free && sabotageCandidate(world);
+      const cameraControl = !!panel?.linkedCameraId;
+      actionState('sabotage', !!panel, true);
+      badge(sabotage, cameraControl ? 'DISABLE CAM' : 'SABOTAGE');
+      badge(sabotageLabel, cameraControl ? 'Disable camera' : 'Sabotage');
+      const panelLabel = cameraControl ? 'Disable security camera' : 'Sabotage alarm panel';
+      if (sabotage.getAttribute('aria-label') !== panelLabel) sabotage.setAttribute('aria-label', panelLabel);
       const inReach = free && !moving && objectiveInReach(world);
       actionState('hack', inReach?.type === 'SABOTAGE', true);
       actionState('open', door ? doorVerb !== 'LOCKED' : inReach?.type === 'INTEL', true);
       badge(actions.open.button, doorLabel || 'OPEN');
       badge(openLabel, doorLabel || 'OPEN');
       badge(openKey, door ? 'F' : 'C');
-      const progress = security?.sabotage ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
+      const progress = panel && security?.sabotage?.panel === panel
+        ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
       const percent = `${progress}%`;
       if (sabotage.style.getPropertyValue('--progress') !== percent) sabotage.style.setProperty('--progress', percent);
 

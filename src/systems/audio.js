@@ -75,6 +75,12 @@ export function createGameAudio() {
         tone(4150, 0.04, 0.07);
       });
     },
+    thud() {
+      whenReady(() => {
+        burst(420, 0.12, 0.065);
+        tone(115, 0.075, 0.08);
+      });
+    },
     shot(kind) {
       const effect = SHOTS[kind];
       if (!effect) return;

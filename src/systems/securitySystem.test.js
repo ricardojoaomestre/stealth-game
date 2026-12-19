@@ -152,6 +152,36 @@ describe('security camera', () => {
       expect(world.security.cameras[0].disabled).toBe(false);
     }
   });
+
+  it('silently powers down only the linked camera, at a clear distance of at most 44px', () => {
+    const world = makeWorld({
+      player: makePlayer({ x: 60, y: -25 }),
+      guards: [makeGuard({ x: 60, y: -50 })],
+      security: createSecurity(
+        [{ ...cameraMount, id: 'cam_1' }, { ...cameraMount, id: 'cam_2', x: -110 }],
+        [{ ...panelMount, linkedCameraId: 'cam_1' }],
+      ),
+    });
+    const { security, player } = world;
+    const [linked, other] = security.cameras;
+    const [panel] = security.panels;
+    expect(startSabotage(world)).toBe(false);
+    player.y += 1;
+    world.walls = [{ x: 20, y: -2, w: 80, h: 4 }];
+    expect(startSabotage(world)).toBe(false);
+    world.walls = [];
+    linked.suspicion = 0.6;
+    expect(startSabotage(world)).toBe(true);
+    expect(linked).toMatchObject({ disabled: true, suspicion: 0, sparks: 0 });
+    expect(panel.sabotaged).toBe(true);
+    expect(other.disabled).toBe(false);
+    expect(security.sabotage).toBeNull();
+    expect(world.ripples).toHaveLength(0);
+    expect(world.guards[0].state).toBe('PATROL');
+    updateSecurity(world, 20);
+    expect(linked.disabled).toBe(true);
+    expect(startSabotage(world)).toBe(false);
+  });
 });
 
 describe('facility alarm', () => {

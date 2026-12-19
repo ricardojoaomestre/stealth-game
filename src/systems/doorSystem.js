@@ -23,6 +23,7 @@ export function doorCandidate(world) {
   const obstacles = solidObstacles(world);
   let best = null, nearest = DOOR.reach;
   for (const door of world.doors ?? []) {
+    if (door.stayOpen && door.isOpen) continue;
     const x = clamp(player.x, door.x, door.x + door.w);
     const y = clamp(player.y, door.y, door.y + door.h);
     const distance = Math.hypot(player.x - x, player.y - y);
@@ -49,7 +50,8 @@ function doorwayOccupied({ player, guards }, door) {
 export function interactDoor(world, door = doorCandidate(world)) {
   if (!door || world.player.lunge) return false;
   const action = doorAction(world, door);
-  if (action === 'LOCKED' || (action === 'CLOSE' && doorwayOccupied(world, door))) return true;
+  if (action === 'LOCKED' || (action === 'CLOSE' && (door.stayOpen || doorwayOccupied(world, door))) ||
+      (action === 'OPEN' && door.quietOnly && world.player.speed > MOVEMENT.silentWalkCap)) return true;
   door.locked = false;
   door.isOpen = action !== 'CLOSE';
   door.openedBy = null;

@@ -62,6 +62,7 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 | Takedown | F or X when the prompt appears | Tap **TAKEDOWN** at the lower right when it appears |
 | Open, unlock, or close a door | F near the doorway | Tap **OPEN**, **UNLOCK**, or **CLOSE** at the lower right |
 | Sabotage an alarm panel | Press F within 44px and stay in reach for 1.2 seconds | Tap **SABOTAGE** at the lower right and stay in reach |
+| Power down a linked camera | Press F within 44px of its control panel | Tap **DISABLE CAM** at the lower right |
 | Work on an objective | Stop in the ring, or press C as you release movement to settle faster | Stop in the ring, or tap **HACK** or **OPEN** as you release the move stick |
 | Reload | R | Tap **RLD** |
 | Distraction | G or right-click throws toward the pointer; G with an idle pointer throws straight ahead | Tap **COIN** to throw along the right stick or, if idle, straight ahead |
@@ -75,7 +76,9 @@ Hold still in each active objective ring (blue for intel, gold for sabotage), th
 
 The full-screen debrief compares your time with par and shows your rating, takedowns, and shots fired. GHOST means no detections, facility alarms, or kills. SHADOW means a kill without a detection or facility alarm. OPERATIVE means you were detected or the facility alarm sounded. CQC takedowns are nonlethal.
 
-Field Training starts on your first visit and guides you through six exercises with prompts for your current controls. You can also skip to Mission 01 from **Mission Select**. Successful extraction unlocks the next numbered mission and saves your best rating in this browser. The campaign runs through Mission 06, Black Site Reactor. **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
+Field Training starts on your first visit. Its six rooms teach movement, quiet door use, peeking and camera shutdown, suppressed shooting and reloading, takedowns and keycards, and coin distractions before extraction. Confirmed detection ends training; **Retry Mission** restarts at Room 1. You can skip to Mission 01 from **Mission Select**.
+
+Successful extraction unlocks the next numbered mission and saves your best rating in this browser. The campaign runs through Mission 06, Black Site Reactor. **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
 
 Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Guards scan all the way around when they reach a clue or your last known position. Suspicious and alerted guards can spot you within 55 px unless cover blocks them; approaching a coin-distracted guard from behind is the exception. Newly alerted guards shout, drawing allies within 220 px. Coins bounce off walls and closed doors and clink on landing.
 
@@ -83,7 +86,7 @@ Walls and closed doors block sight, movement, and bullets. Your 135° forward vi
 
 Walk over Yellow, Red, and Cyan keycards to collect them. Guards carrying a card drop it when taken down or eliminated. A card unlocks matching doors permanently for the current run. Operate doors at walking speed or slower to stay quiet; at running speed the sound carries 140 px. Guards can open unlocked doors and close them behind themselves when back on patrol.
 
-Guards scan out to 340–390 px and cameras to 380 px. Cameras pause at each end of a sweep and dispatch nearby guards if they see you long enough. A shot within effective range disables a camera, but the glass draws guards to investigate. Alerted guards may sprint to a nearby wall panel. Stop the guard before the red activation ring fills, or sabotage the panel. A facility alarm dispatches all guards and widens their vision cones.
+Campaign guards scan out to 340–390 px and cameras to 380 px. Cameras pause at each end of a sweep and dispatch nearby guards if they see you long enough. A shot within effective range disables a campaign camera, but the glass draws guards to investigate. Alerted guards may sprint to a nearby wall panel. Stop the guard before the red activation ring fills, or sabotage the panel. A facility alarm dispatches all guards and widens their vision cones.
 
 ## Code map
 
