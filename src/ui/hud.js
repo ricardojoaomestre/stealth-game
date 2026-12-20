@@ -113,6 +113,8 @@ function bindHold(root, button, setHeld) {
 
 export function createHud(root = document, { audio } = {}) {
   const byId = id => root.querySelector(`#${id}`);
+  const fps = byId('fps-display');
+  let fpsSampleStart = null, fpsFrameCount = 0;
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
   const cards = Object.keys(KEY_COLORS).map(color => [color, byId(`card-${color.toLowerCase()}`)]);
@@ -243,6 +245,23 @@ export function createHud(root = document, { audio } = {}) {
   return {
     closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
     height: () => header.getBoundingClientRect().bottom,
+    recordFrame(now) {
+      if (fpsSampleStart === null) {
+        fpsSampleStart = now;
+        return;
+      }
+      fpsFrameCount++;
+      const elapsed = now - fpsSampleStart;
+      if (elapsed < 500) return;
+      badge(fps, `${Math.round(fpsFrameCount * 1000 / elapsed)} FPS`);
+      fpsSampleStart = now;
+      fpsFrameCount = 0;
+    },
+    resetFrameRate() {
+      fpsSampleStart = null;
+      fpsFrameCount = 0;
+      badge(fps, '— FPS');
+    },
     updateSelector,
     showLevel(levels, focus) {
       if (summary.open) summary.close();

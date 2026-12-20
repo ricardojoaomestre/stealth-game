@@ -85,6 +85,23 @@ describe('HUD state', () => {
   const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
   const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
 
+  it('updates FPS from rendered frame timestamps and discards time spent paused', () => {
+    const { root, hud } = bindHud();
+    const fps = root.querySelector('#fps-display');
+    hud.resetFrameRate();
+    for (let now = 0; now < 500; now += 20) hud.recordFrame(now);
+    expect(fps.textContent).toBe('— FPS');
+    hud.recordFrame(500);
+    expect(fps.textContent).toBe('50 FPS');
+
+    hud.resetFrameRate();
+    hud.recordFrame(4000);
+    hud.recordFrame(4250);
+    expect(fps.textContent).toBe('— FPS');
+    hud.recordFrame(4500);
+    expect(fps.textContent).toBe('4 FPS');
+  });
+
   it('uses the right pill for nearby switches, hauling, and dropping with matching desktop prompts', () => {
     const { root, hud, buttonEvent, enqueue } = bindHud();
     const world = makeWorld({

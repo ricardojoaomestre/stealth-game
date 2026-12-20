@@ -229,7 +229,7 @@ function drawProgress(ctx, { x, y }, radius, fraction, color) {
   ctx.stroke();
 }
 
-export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
+export function drawSecurityDevices(ctx, world, reducedMotion, isVisible, { showPanels = true } = {}) {
   ctx.save();
   for (const camera of world.security.cameras) {
     if (!isVisible(camera)) continue;
@@ -253,7 +253,7 @@ export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
     ctx.restore();
     if (suspicion > 0) drawProgress(ctx, camera, 13, suspicion, suspicion >= 1 ? '#fb7185' : '#fde047');
   }
-  for (const panel of world.security.panels) {
+  for (const panel of showPanels ? world.security.panels : []) {
     if (!isVisible(panel)) continue;
     ctx.save();
     ctx.translate(panel.x, panel.y);

@@ -34,7 +34,7 @@ No `lint`, `typecheck`, or E2E scripts. No CI config in the repo. `TODO: confirm
 | --- | --- |
 | `index.html`, `styles.css` | Game shell, HUD IDs, touch layout, portrait pause overlay |
 | `src/main.js` | Loop, action dispatch, render, audio wiring |
-| `src/render/` | Three.js scene, procedural materials, HDR bloom, ground projection, tactical overlays |
+| `src/render/` | Three.js scene, procedural materials, cached shadows, local glows, ground projection, tactical overlays |
 | `src/config.js` | Gameplay constants (`LOOP`, `MOVEMENT`, `AIM`, `WEAPON`, …) |
 | `src/core/` | `input.js`, `camera.js`, `math.js`, `vision.js` |
 | `src/entities/level.js` | `createScenario` — authored level → mutable runtime `world` |

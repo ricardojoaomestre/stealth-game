@@ -35,7 +35,7 @@ export function guardDetectionRange(guard, player) {
   return player.isInShadow ? range * LIGHTING.shadowRangeScale : range;
 }
 
-function linkedLights(world, control) {
+export function linkedLights(world, control) {
   return (world.lights ?? []).filter(light => !light.broken &&
     (light.switchId === control.id || control.targetLightIds?.includes(light.id)));
 }
@@ -245,7 +245,7 @@ export function drawEntityShadow(ctx, entity, lights, walls, radius) {
   ctx.restore();
 }
 
-export function drawLightFixtures(ctx, world, visible, reducedMotion) {
+export function drawLightFixtures(ctx, world, visible, reducedMotion, { showSwitches = true } = {}) {
   for (const light of world.lights ?? []) {
     if (!visible(light)) continue;
     const { x, y, isOn, broken, sparks } = light;
@@ -277,6 +277,7 @@ export function drawLightFixtures(ctx, world, visible, reducedMotion) {
       ctx.restore();
     }
   }
+  if (!showSwitches) return;
   for (const control of (world.lightSwitches ?? []).filter(visible)) {
     const lights = linkedLights(world, control);
     ctx.fillStyle = '#1f2835';

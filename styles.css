@@ -124,6 +124,7 @@ body {
 }
 
 .badge { border-radius: 6px; padding: 6px; }
+#fps-display { min-inline-size: 58px; text-align: center; color: #bae6fd; }
 .badge[data-tone="safe"] { color: #86efac; }
 .badge[data-tone="warn"] { color: #fde047; }
 .badge[data-tone="danger"] { color: #fca5a5; }

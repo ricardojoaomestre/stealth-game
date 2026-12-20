@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OctahedronGeometry, PointLight, TorusGeometry,
+  AdditiveBlending, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Sprite, SpriteMaterial, TorusGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { DISTRACTION, JUICE, MOVEMENT } from '../config.js';
@@ -13,8 +13,10 @@ import { placeOnGround, UNIT, yawFromHeading } from './tacticalCamera.js';
 const box = new BoxGeometry();
 const bevel = new RoundedBoxGeometry(1, 1, 1, 2, 0.13);
 const disk = new CylinderGeometry(0.5, 0.5, 1, 32);
+const plane = new PlaneGeometry();
 const angled = new CylinderGeometry(0.38, 0.5, 1, 6);
 const diamond = new OctahedronGeometry(1);
+const pillarGeometry = new CylinderGeometry(0.17, 0.5, 1, 8, 1, true);
 const flareGeometry = new ConeGeometry(1, 1, 5);
 flareGeometry.rotateZ(-Math.PI / 2); // ConeGeometry points +y; every model here faces local +x.
 const arcGeometry = new TorusGeometry(0.32, 0.023, 6, 24, 1.94);
@@ -31,9 +33,15 @@ const brass = new MeshStandardMaterial({
 });
 const red = new MeshStandardMaterial({ color: 0xc03040, roughness: 0.68, emissive: 0x5d0e1a, emissiveIntensity: 0.34 });
 const white = new MeshStandardMaterial({ color: 0xe7dce1, roughness: 0.65, emissive: 0x626677, emissiveIntensity: 0.31 });
+const tracer = glow(0xffe6a4, 2.1);
+const sharedMaterials = new Set([metal, chassis, silver, flash, brass, red, white, tracer]);
 
 function glow(color, intensity) {
   return new MeshStandardMaterial({ color: 0x171a22, roughness: 0.46, metalness: 0.12, emissive: color, emissiveIntensity: intensity });
+}
+
+function haloOptions(map, color, opacity) {
+  return { map, color, opacity, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false };
 }
 
 function part(parent, geometry, material, x, y, z, width, height, depth) {
@@ -52,6 +60,11 @@ function pool(scene, build) {
     take() {
       if (used === items.length) {
         const item = build();
+        // Capture owned materials before sync swaps any meshes to hit-flash materials.
+        item.ownedMaterials = new Set();
+        item.node.traverse(({ material }) => {
+          if (material && !sharedMaterials.has(material)) item.ownedMaterials.add(material);
+        });
         items.push(item);
         scene.add(item.node);
       }
@@ -63,6 +76,13 @@ function pool(scene, build) {
       for (let i = used; i < items.length && items[i].node.visible; i++) items[i].node.visible = false;
       used = 0;
     },
+    reset() {
+      for (const { node, ownedMaterials } of items) {
+        scene.remove(node);
+        for (const material of ownedMaterials) material.dispose();
+      }
+      items.length = used = 0;
+    },
   };
 }
 
@@ -73,7 +93,7 @@ function meshPool(scene, geometry, materialFactory) {
   });
 }
 
-function makePlayer(scene) {
+function makePlayer(scene, glowMap) {
   const node = new Group();
   const model = new Group();
   const cockpit = new MeshStandardMaterial({ color: 0x151b29, metalness: 0.48, roughness: 0.24 });
@@ -89,12 +109,16 @@ function makePlayer(scene) {
   const barrel = part(node, bevel, silver, 0.33, 0.22, 0, 0.39, 0.095, 0.09);
   const laserMaterial = glow(0xff7185, 2.2);
   const laser = part(node, box, laserMaterial, 0, 0.235, 0, 1, 0.03, 0.03);
+  const laserHalo = part(laser, plane, new MeshBasicMaterial(haloOptions(glowMap, 0xff7185, 0.46)),
+    0, 0.52, 0, 1.08, 3.8, 1);
+  laserHalo.rotation.x = -Math.PI / 2;
   const endpoint = part(node, diamond, laserMaterial, 0, 0.235, 0, 0.039, 0.039, 0.039);
-  const bounce = new PointLight(0xff334c, 0, 0.95, 2);
-  bounce.position.y = 0.20;
-  node.add(model, bounce);
+  const endpointHalo = new Sprite(new SpriteMaterial(haloOptions(glowMap, 0xff7185, 0.70)));
+  endpointHalo.scale.setScalar(5);
+  endpoint.add(endpointHalo);
+  node.add(model);
   scene.add(node);
-  return { node, model, status, barrel, laserMaterial, laser, endpoint, bounce };
+  return { node, model, status, barrel, laserMaterial, laser, laserHalo, endpoint, endpointHalo };
 }
 
 function makeGuard() {
@@ -119,19 +143,29 @@ function makeBody() {
   return { node, plate, material };
 }
 
-function makeMarker() {
+function makeMarker(glowMap) {
   const node = new Group();
   const frame = new Group();
+  const pillar = new Group();
   const rim = glow(0x72d9ff, 2.0);
   const core = glow(0xbdeeff, 2.7);
+  const beam = glow(0x72d9ff, 2.2);
+  const halo = new MeshBasicMaterial({
+    color: 0x72d9ff, transparent: true, opacity: 0.33, depthWrite: false, blending: AdditiveBlending,
+  });
+  part(pillar, diamond, beam, 0, 0.69, 0, 0.047, 0.63, 0.047);
+  part(pillar, pillarGeometry, halo, 0, 0.69, 0, 0.24, 1.26, 0.24);
   const pedestal = part(node, bevel, chassis, 0, 0.07, 0, 0.81, 0.14, 0.56);
   for (const offset of [-0.285, 0.285]) {
     part(frame, box, rim, 0, 0, offset, 0.612, 0.036, 0.035);
     part(frame, box, rim, offset, 0, 0, 0.035, 0.036, 0.57);
   }
   part(frame, diamond, core, 0, 0, 0, 0.15, 0.14, 0.15);
-  node.add(frame);
-  return { node, frame, rim, core, pedestal };
+  const diamondHalo = new Sprite(new SpriteMaterial(haloOptions(glowMap, 0x72d9ff, 0.66)));
+  diamondHalo.scale.setScalar(0.67);
+  frame.add(diamondHalo);
+  node.add(frame, pillar);
+  return { node, frame, rim, core, pedestal, pillar, beam, halo, diamondHalo };
 }
 
 function makeDevice() {
@@ -188,25 +222,23 @@ function updatePlayerMesh(model, world, aiming, walls, reducedMotion) {
   model.endpoint.position.x = end * UNIT;
   model.laserMaterial.emissive.set(locked ? '#94faff' : '#ff818e');
   model.laserMaterial.emissiveIntensity = 2.2 + focus * 0.85;
-  model.bounce.position.x = end * UNIT;
-  model.bounce.color.set(locked ? '#44d9ff' : '#ff304b');
-  model.bounce.intensity = model.laser.visible ? 0.25 + 0.18 * focus : 0;
+  model.laserHalo.material.color.copy(model.laserMaterial.emissive);
+  model.endpointHalo.material.color.copy(model.laserMaterial.emissive);
 }
 
-export function createEntities3D(scene) {
-  const playerModel = makePlayer(scene);
-  const guards = pool(scene, makeGuard), bodies = pool(scene, makeBody), markers = pool(scene, makeMarker);
+export function createEntities3D(scene, glowMap) {
+  const playerModel = makePlayer(scene, glowMap);
+  const guards = pool(scene, makeGuard), bodies = pool(scene, makeBody), markers = pool(scene, () => makeMarker(glowMap));
   const devices = pool(scene, makeDevice), targets = pool(scene, makeTarget);
   const casings = meshPool(scene, bevel, () => brass);
-  const bullets = meshPool(scene, box, () => glow(0xffe6a4, 2.1));
+  const bullets = meshPool(scene, box, () => tracer);
   const sparks = meshPool(scene, box, () => glow(0xff8c62, 2.8));
   const flare = meshPool(scene, flareGeometry, () => glow(0xffcd94, 4));
   const pools = [guards, bodies, markers, devices, targets, casings, bullets, sparks, flare];
   const tint = new Color();
-  const hitFlashes = new WeakMap();
-  let burstWorld, bursts = [];
+  let worldRef, bursts = [], hitFlashes = new WeakMap();
 
-  function marker(point, color, time, size, lift, pedestal = false) {
+  function marker(point, color, time, size, lift, landmark) {
     const item = markers.take();
     placeOnGround(item.node, point);
     item.frame.position.y = lift + Math.sin(time * 2.2) * 0.075;
@@ -214,7 +246,14 @@ export function createEntities3D(scene) {
     item.frame.scale.setScalar(size);
     item.rim.emissive.set(color);
     item.core.emissive.copy(tint.set(color).lerp(white.color, 0.48));
-    item.pedestal.visible = pedestal;
+    item.diamondHalo.material.color.set(color);
+    item.pedestal.visible = landmark === 'INTEL';
+    item.pillar.visible = landmark === 'INTEL' || landmark === 'KEYCARD';
+    if (item.pillar.visible) {
+      item.pillar.scale.setScalar(landmark === 'INTEL' ? 1 : 0.7);
+      item.beam.emissive.set(color);
+      item.halo.color.set(color);
+    }
   }
 
   function drawSpark(point, i, variant, fade, reducedMotion) {
@@ -227,10 +266,6 @@ export function createEntities3D(scene) {
   }
 
   function targetBursts(world, now, contains, reducedMotion) {
-    if (burstWorld !== world) {
-      burstWorld = world;
-      bursts = [];
-    }
     // Surface/camera impacts already have particle data. Other shot impacts
     // publish a hit flash; use its rising edge for renderer-local target FX.
     for (const entity of [...world.guards, ...world.targets, ...world.bodies.filter(body => body.lethal)]) {
@@ -257,6 +292,12 @@ export function createEntities3D(scene) {
   }
 
   function sync(world, options, visibleGuards) {
+    if (world !== worldRef) {
+      worldRef = world;
+      for (const group of pools) group.reset();
+      bursts = [];
+      hitFlashes = new WeakMap();
+    }
     const { walls, contains, aiming, reducedMotion, now } = options;
     const { player, mission, juice } = world;
     const time = reducedMotion ? 0 : mission.elapsed;
@@ -283,23 +324,23 @@ export function createEntities3D(scene) {
     }
     if (!world.tutorial || world.tutorial.extractionReady) for (const objective of mission.objectives) {
       if (objective.completed || objective.requires.some(id => !mission.completed.has(id)) || !contains(objective)) continue;
-      marker(objective, objective.type === 'SABOTAGE' ? '#ffd988' : '#78d9ff', time, 1, 0.48, objective.type === 'INTEL');
+      marker(objective, objective.type === 'SABOTAGE' ? '#ffd988' : '#78d9ff', time, 1, 0.48, objective.type);
     }
     for (const card of world.keycards) {
-      if (contains(card)) marker(card, KEY_COLORS[card.color] ?? '#78d9ff', time, 0.61, 0.29);
+      if (contains(card)) marker(card, KEY_COLORS[card.color] ?? '#78d9ff', time, 0.61, 0.29, 'KEYCARD');
     }
     for (const coin of world.coins) {
       if (!contains(coin)) continue;
       const arc = Math.sin(Math.PI * (1 - coin.remaining / DISTRACTION.flightTime));
       marker(coin, '#ffd580', time + (reducedMotion ? 0 : arc), 0.36, 0.18 + (reducedMotion ? 0 : arc * 0.23));
     }
-    for (const device of [...world.security.cameras, ...world.security.panels]) {
+    for (const device of world.security.cameras) {
       if (!contains(device)) continue;
       const item = devices.take();
       placeOnGround(item.node, device);
       item.node.rotation.y = yawFromHeading(device.angle);
       item.housing.material = device.hitFlashTimer > 0 ? flash : metal;
-      item.lamp.emissive.set(device.disabled || device.sabotaged ? '#394158' :
+      item.lamp.emissive.set(device.disabled ? '#394158' :
         device.suspicion >= 1 ? '#ff7684' : device.suspicion > 0 ? '#ffd180' : '#74dfff');
     }
     for (const target of world.targets) {

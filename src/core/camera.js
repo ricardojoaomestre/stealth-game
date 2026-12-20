@@ -2,6 +2,12 @@ import { CAMERA, VISIBILITY } from '../config.js';
 import { clamp, damp, hasLineOfSight } from './math.js';
 
 const viewportZoom = ({ width }) => width < CAMERA.compactWidth ? CAMERA.compactZoom : 1;
+const desktopFraming = { offsetY: 20, offsetZ: 6.5 };
+const mobileLandscapeFraming = { offsetY: 14.5, offsetZ: 4.8 };
+
+export function perspectiveFraming({ width, height }, mobile) {
+  return mobile && width >= height ? mobileLandscapeFraming : desktopFraming;
+}
 
 function destination(player, viewport, zoom, lead) {
   return {

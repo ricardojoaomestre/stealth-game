@@ -58,7 +58,7 @@ let accumulator = 0;
 let renderer3D = null;
 
 // Keep the game playable while the static CDN modules load, and on browsers
-// without an HDR-capable WebGL context. This canvas always owns pointer input.
+// without WebGL 2. The 2D canvas always owns pointer input.
 import('./render/renderer3D.js').then(({ createRenderer3D }) => {
   renderer3D = createRenderer3D(sceneCanvas, { mobile: coarse.matches || navigator.maxTouchPoints > 0 });
   renderer3D?.resize(viewport, window.devicePixelRatio || 1);
@@ -79,6 +79,7 @@ function syncRotationPause() {
     input.reset();
     last = null;
     accumulator = 0;
+    hud.resetFrameRate();
     syncAlarmAudio();
   }
 }
@@ -96,9 +97,10 @@ function resize() {
   syncRotationPause();
   const { clientWidth: width, clientHeight: height } = canvas;
   if (!width || !height) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const pixelWidth = Math.round(width * dpr);
-  const pixelHeight = Math.round(height * dpr);
+  const dpr = window.devicePixelRatio || 1;
+  const canvasRatio = Math.min(dpr, 2);
+  const pixelWidth = Math.round(width * canvasRatio);
+  const pixelHeight = Math.round(height * canvasRatio);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   renderer3D?.resize({ width, height }, dpr);
@@ -599,11 +601,13 @@ function render(now) {
     aiming, peeking: input.isPeeking() && !!world.peekCandidate, moving: input.getMovement().tilt > 0,
     quickTap: input.quickTap, outerRingFire: input.outerRingFire, training, touch: input.usingTouch,
   }, levels);
+  if (!document.hidden) hud.recordFrame(now);
 }
 
 document.addEventListener('visibilitychange', () => {
   last = null;
   accumulator = 0;
+  hud.resetFrameRate();
   syncAlarmAudio();
 });
 

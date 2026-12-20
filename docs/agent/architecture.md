@@ -139,7 +139,7 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 | Integration | Where | Notes |
 | --- | --- | --- |
-| WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, procedural materials, half-float bloom |
+| WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, direct rendering, batched walls, cached directional shadows, local additive glows |
 | Canvas 2D | `#game`, `main.js` | Input surface, screen-space controls and fallback |
 | Pointer / keyboard | `src/core/input.js` | Touch sticks; mouse aim |
 | Web Audio | `src/systems/audioSystem.js` | `AudioContext` or `webkitAudioContext` |

@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { cameraTarget } from '../core/camera.js';
+import { cameraTarget, perspectiveFraming } from '../core/camera.js';
 
 // Game +x is screen-right; game +y is ground +z (toward the camera/down-screen).
 // Models are built with their nose on local +x: a game heading of +π/2 faces +z.
@@ -40,8 +40,8 @@ export function createTacticalCamera() {
       camera.updateProjectionMatrix();
     }
     const { x, y } = cameraTarget(view, viewport);
-    const zoomOut = mobile && width >= height ? 1.3 : 1;
-    camera.position.set(x * UNIT, 20 * zoomOut, y * UNIT + 6.5 * zoomOut);
+    const { offsetY, offsetZ } = perspectiveFraming(viewport, mobile);
+    camera.position.set(x * UNIT, offsetY, y * UNIT + offsetZ);
     camera.lookAt(x * UNIT, 0, y * UNIT);
     camera.updateMatrixWorld();
     return { ...view, projectGround, unprojectGround };

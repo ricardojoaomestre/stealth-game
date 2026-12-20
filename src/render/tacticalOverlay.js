@@ -1,16 +1,16 @@
-import { AdditiveBlending, CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { AIM, BODY_DRAG, CQC, GUARD, JUICE } from '../config.js';
 import { TAU } from '../core/math.js';
 import { drawVisionCone } from '../core/vision.js';
 import { coinTrajectory } from '../systems/distractions.js';
 import { canTakedown } from '../systems/guardAI.js';
 import { drawLkpGhost } from '../systems/juiceSystem.js';
-import { guardDetectionRange, drawLightFixtures } from '../systems/lightingSystem.js';
+import { guardDetectionRange, drawLightFixtures, lightSwitchCandidate } from '../systems/lightingSystem.js';
 import { missionEnded } from '../systems/missionSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
-import { drawSecurityCones, drawSecurityDevices, guardVisionHalfArc } from '../systems/securitySystem.js';
+import { drawSecurityCones, drawSecurityDevices, guardVisionHalfArc, sabotageCandidate } from '../systems/securitySystem.js';
 import { drawTutorialMarker } from '../systems/tutorialSystem.js';
-import { drawPeekSightline, radialVisibility, visibilityPath } from '../systems/visibilitySystem.js';
+import { drawPeekSightline } from '../systems/visibilitySystem.js';
 import { placeOnGround, UNIT } from './tacticalCamera.js';
 
 const minimum = (points, axis) => Math.min(...points.map(point => point[axis]));
@@ -20,6 +20,24 @@ const ring = (ctx, x, y, radius, start = 0, end = TAU) => {
   ctx.arc(x, y, radius, start, end);
   ctx.stroke();
 };
+const guardVision = {
+  PATROL: ['#9dc8f32b', '#a8d7feae'],
+  SUSPICIOUS: ['#facc1440', '#ffe28be0'],
+  ALERT: ['#ef444450', '#ff8594ed'],
+};
+
+function drawInteractionArc(ctx, control, player, color, pulse, contains) {
+  if (!control || !contains(control)) return;
+  const { x, y } = control;
+  const approach = Math.atan2(player.y - y, player.x - x);
+  ctx.save();
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = color;
+  ring(ctx, x, y, 16, approach - 1.05, approach + 1.05);
+  ctx.restore();
+}
 
 function traceChevron(ctx, r) {
   ctx.beginPath();
@@ -113,52 +131,6 @@ export function createTacticalOverlay(document, mobile) {
   }));
   mesh.rotation.x = -Math.PI / 2;
   mesh.renderOrder = 1;
-  const hazeCanvas = document.createElement('canvas');
-  hazeCanvas.width = 512;
-  hazeCanvas.height = 384;
-  const hazeCtx = hazeCanvas.getContext('2d');
-  const hazeMap = new CanvasTexture(hazeCanvas);
-  hazeMap.colorSpace = SRGBColorSpace;
-  hazeMap.generateMipmaps = false;
-  hazeMap.minFilter = LinearFilter;
-  // Two depth-tested slices suggest low corridor haze without a volumetric
-  // raymarch. Both share the clipped light field so fog never leaks through walls.
-  const haze = [0.09, 0.34].map((lift, i) => {
-    const sheet = new Mesh(plane, new MeshBasicMaterial({
-      map: hazeMap, blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: i ? 0.32 : 0.55,
-    }));
-    sheet.rotation.x = mesh.rotation.x;
-    sheet.position.y = lift;
-    sheet.renderOrder = 0;
-    return sheet;
-  });
-  let lastWalls = [];
-  let lightPaths = new WeakMap();
-
-  function drawAtmosphere(walls, lights, frame) {
-    if (walls.length !== lastWalls.length || walls.some((wall, i) => wall !== lastWalls[i])) {
-      lightPaths = new WeakMap();
-      lastWalls = [...walls];
-    }
-    for (const light of lights ?? []) {
-      const { x, y, radius } = light;
-      if (!light.isOn || radius <= 0 ||
-          x + radius < frame.left || x - radius > frame.right ||
-          y + radius < frame.top || y - radius > frame.bottom) continue;
-      let path = lightPaths.get(light);
-      if (!path) {
-        path = visibilityPath(radialVisibility(light, walls, radius));
-        lightPaths.set(light, path);
-      }
-      const glow = hazeCtx.createRadialGradient(x, y, 0, x, y, radius);
-      glow.addColorStop(0, 'rgba(177,197,225,0.22)');
-      glow.addColorStop(0.26, 'rgba(153,170,208,0.13)');
-      glow.addColorStop(0.64, 'rgba(139,150,180,0.046)');
-      glow.addColorStop(1, 'rgba(127,134,168,0)');
-      hazeCtx.fillStyle = glow;
-      hazeCtx.fill(path);
-    }
-  }
 
   function draw(world, options, view, viewport) {
     const { walls, sight, contains, origin, aiming, aim, training, reducedMotion } = options;
@@ -172,20 +144,6 @@ export function createTacticalOverlay(document, mobile) {
     const width = right - left, height = bottom - top;
     placeOnGround(mesh, { x: left + width / 2, y: top + height / 2 }, 0.018);
     mesh.scale.set(width * UNIT, height * UNIT, 1);
-    for (const sheet of haze) {
-      sheet.position.x = mesh.position.x;
-      sheet.position.z = mesh.position.z;
-      sheet.scale.copy(mesh.scale);
-    }
-    const hx = hazeCanvas.width / width, hy = hazeCanvas.height / height;
-    hazeCtx.resetTransform();
-    hazeCtx.clearRect(0, 0, hazeCanvas.width, hazeCanvas.height);
-    hazeCtx.setTransform(hx, 0, 0, hy, -left * hx, -top * hy);
-    hazeCtx.save();
-    hazeCtx.clip(sight);
-    drawAtmosphere(walls, world.lights, { left, right, top, bottom });
-    hazeCtx.restore();
-    hazeMap.needsUpdate = true;
     const sx = canvas.width / width, sy = canvas.height / height;
     ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -197,9 +155,8 @@ export function createTacticalOverlay(document, mobile) {
       if (!contains(guard)) continue;
       const stunned = guard.stun > 0 || player.lunge?.guard === guard;
       if (!stunned) {
-        const color = guard.state === 'ALERT' ? '#ef444431' :
-          guard.state === 'SUSPICIOUS' ? '#facc1429' : '#d4d4d411';
-        drawVisionCone(ctx, guard, walls, guardDetectionRange(guard, player), guardVisionHalfArc(world, guard), color);
+        const [fill, outline] = guardVision[guard.state] ?? guardVision.PATROL;
+        drawVisionCone(ctx, guard, walls, guardDetectionRange(guard, player), guardVisionHalfArc(world, guard), fill, outline);
       }
       if (canTakedown(guard) && player.lunge?.guard !== guard) {
         drawVisionCone(ctx, { ...guard, angle: guard.angle + Math.PI }, walls, CQC.reach, CQC.halfArc,
@@ -257,8 +214,14 @@ export function createTacticalOverlay(document, mobile) {
         ctx.setLineDash([]);
       }
     }
-    drawSecurityDevices(ctx, world, reducedMotion, contains);
-    drawLightFixtures(ctx, world, contains, reducedMotion);
+    drawSecurityDevices(ctx, world, reducedMotion, contains, { showPanels: false });
+    drawLightFixtures(ctx, world, contains, reducedMotion, { showSwitches: false });
+    if (!missionEnded(mission)) {
+      const panel = sabotageCandidate(world);
+      const pulse = reducedMotion ? 0.8 : 0.66 + 0.2 * Math.sin(mission.elapsed * TAU / 1.25);
+      drawInteractionArc(ctx, panel, player, panel?.linkedCameraId ? '#68e8ff' : '#ffc15c', pulse, contains);
+      drawInteractionArc(ctx, lightSwitchCandidate(world), player, '#ffe6bc', pulse, contains);
+    }
     ctx.restore();
     drawObjectives(ctx, world, contains, reducedMotion);
     drawLkpGhost(ctx, juice.lkpGhost, player.radius, traceChevron, reducedMotion);
@@ -267,5 +230,5 @@ export function createTacticalOverlay(document, mobile) {
     map.needsUpdate = true;
   }
 
-  return { meshes: [mesh, ...haze], draw };
+  return { mesh, draw };
 }

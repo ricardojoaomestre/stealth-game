@@ -10,7 +10,7 @@ export function visionSample({ x, y, angle }, target, walls, range, halfArc) {
   return { distance, offset };
 }
 
-export function drawVisionCone(ctx, { x, y, angle }, walls, range, halfArc, color) {
+export function drawVisionCone(ctx, { x, y, angle }, walls, range, halfArc, color, outline) {
   const rays = Array.from({ length: 17 }, (_, i) => -halfArc + i * halfArc / 8);
   const epsilon = 1e-4;
   for (const wall of walls) {
@@ -34,4 +34,12 @@ export function drawVisionCone(ctx, { x, y, angle }, walls, range, halfArc, colo
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
+  if (outline) {
+    ctx.save();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
 }

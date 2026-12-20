@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cameraTarget, cameraView, createCamera, resizeCamera, screenToWorld, updateCamera, worldToScreen } from './camera.js';
+import {
+  cameraTarget, cameraView, createCamera, perspectiveFraming, resizeCamera, screenToWorld, updateCamera, worldToScreen,
+} from './camera.js';
 import { cornerPeek, createVisibility } from '../systems/visibilitySystem.js';
 
 const player = { x: 0, y: 0, angle: 0, speed: 0 };
@@ -7,6 +9,14 @@ const mobile = { width: 844, height: 390 };
 const desktop = { width: 950, height: 600 };
 
 describe('responsive camera', () => {
+  it('uses the closer 3D framing only in touch landscape', () => {
+    expect(perspectiveFraming(mobile, true)).toEqual({ offsetY: 14.5, offsetZ: 4.8 });
+    const unchanged = { offsetY: 20, offsetZ: 6.5 };
+    expect(perspectiveFraming(desktop, false)).toEqual(unchanged);
+    expect(perspectiveFraming(mobile, false)).toEqual(unchanged);
+    expect(perspectiveFraming({ width: mobile.height, height: mobile.width }, true)).toEqual(unchanged);
+  });
+
   it('lets a rendered perspective view provide ground projection without changing the simulation camera', () => {
     const camera = createCamera(player, mobile);
     const view = cameraView(camera, true);

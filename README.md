@@ -1,6 +1,6 @@
 # Stealth Shooter
 
-A top-down stealth game with 2D gameplay and a procedural Three.js view. The game runs directly in the browser with native ES modules; Vite is optional. The 3D view loads Three.js from jsDelivr and uses WebGL 2 with HDR render targets. If the CDN or graphics capabilities are unavailable, the original Canvas 2D view remains playable.
+A top-down stealth game with 2D gameplay and a procedural Three.js view. The game runs directly in the browser with native ES modules; Vite is optional. The 3D view loads Three.js from jsDelivr and renders directly with WebGL 2. If the CDN or WebGL 2 is unavailable, the original Canvas 2D view remains playable.
 
 ## Run locally
 
