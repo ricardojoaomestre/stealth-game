@@ -1,0 +1,157 @@
+# Architecture
+
+Client-only Canvas game. No server, database, queue, or cache. Persistence is browser `localStorage`.
+
+## Layers
+
+```
+index.html / styles.css
+        │
+        ▼
+   src/main.js          loop, dispatch, render, audio instance
+        │
+   ┌────┼──────────────┐
+   ▼    ▼              ▼
+ src/ui  src/core    src/systems
+ hud.js  input/camera  simulation
+              │              │
+              └──────┬───────┘
+                     ▼
+              src/config.js
+                     ▲
+         src/entities/level.js + levels/
+```
+
+Allowed:
+
+- `main.js` → `config`, `core`, `systems`, `ui`
+- `ui/hud.js` → `config` and read-only system helpers (`doorCandidate`, `missionEnded`, …)
+- `systems/*` → `config`, `core`, other `systems`
+- `entities/level.js` → `config`, `core/camera`, system factories (`createDoors`, `createLighting`, `createJuice`, `createMission`, `createSecurity`, `createTutorial`), `levels`
+- `entities/levels/*` → `layout.js` helpers only
+- tests → modules under test + `src/test/fixtures.js`
+
+Forbidden:
+
+- `core`, `systems`, `entities`, or `ui` importing `src/main.js`
+- `systems` or `core` importing `src/ui/hud.js`
+- level data files importing simulation systems
+- putting gameplay rules in `hud.js` or `index.html`
+
+`demo/index.html` is a separate single-file prototype. It does not import `src/`.
+
+## Runtime world
+
+`createScenario(viewport, { level })` copies authored data into a mutable `world`: `player`, `bounds`, `walls`, `doors`, `lights`, `lightSwitches`, `keycards`, `targets`, `mission`, `tutorial`, `security`, `guards`, `bodies`, `bullets`, `coins`, `ripples`, `juice`, `camera`, `aimTarget`, `cqcCandidate`, `peekCandidate`. It then runs `updateConcealment`. `main.js` sets `world.audio`.
+
+`createLevelManager` owns `current` level, `world`, unlocks, and progress. `showLevel()` in `main.js` rebinds `world` after load/replay/advance.
+
+## Frame loop
+
+Fixed step `LOOP.step = 1/120`. Frame `dt` is clamped to `LOOP.maxFrame` (0.05). Portrait pause, hidden tab, and first frame zero the accumulator.
+
+```
+rAF frame
+  syncRotationPause
+  accumulate dt
+  while accumulator >= 1/120: tick
+  syncAlarmAudio
+  render (unless rotation-required)
+```
+
+`tick` order in `src/main.js`:
+
+1. Advance visual feedback. During hitstop, update camera shake and leave gameplay and queued input untouched.
+2. Drain `input` actions (`reset` reloads the level and returns). If the mission has ended, skip gameplay.
+3. `updatePlayer` → `updateLightSparks` → `updateBullets` → `updateKnockbacks` → `updateDistractions` → `updateSecurity` → `updateGuards` → `updateDoors` → `updateRipples` → `updateCqcCandidate`. A takedown or bullet impact that starts hitstop ends this step before later systems run.
+4. `updateCamera` (peek uses `solidObstacles`)
+5. `updateTutorial` then `updateMission` then `updateConcealment`
+6. On mission end: `levels.recordCompletion()`, refresh selector, `input.reset()`
+
+Keep this order. Later systems read state written earlier in the same step (doors after guards, mission after tutorial).
+
+## Core flows
+
+### Boot
+
+1. `createGameAudio()`, `createHud(document, { audio })`, `createInput(canvas, …)`
+2. `createLevelManager(viewport)` loads progress and starts Field Training on a new save, or the first incomplete unlocked numbered mission
+3. `showLevel(false)` assigns `world.audio`, resets input/audio
+4. `hud.bind(input.enqueue, progression, input.setPeekHeld)`
+5. `requestAnimationFrame(frame)`
+
+### Input → action
+
+- Keyboard/mouse/touch live in `src/core/input.js`. Actions queue until `drainActions()`.
+- Playfield `pointerdown` only if `event.target === canvas`.
+- HUD buttons call `enqueue`. Fire/coin capture aim at trigger time.
+- After mission end, only `reset` and `autoLock` actions run.
+
+### Detection and fail
+
+```mermaid
+flowchart TD
+  see[Guard or camera sight] --> suspicion[addSuspicion / alertGuard]
+  hear[emitSound in acoustics.js] --> suspicion
+  suspicion --> alert[Guard ALERT]
+  alert --> exposure[mission.exposure while hasAlertSight]
+  exposure -->|2s continuous| compromised[phase COMPROMISED]
+  training[tutorial metrics.detections] --> compromised
+```
+
+Campaign fail is 2 seconds of continuous `ALERT` + `seesPlayer` (`missionSystem.js`). Tutorial fails on any confirmed detection (`tutorialSystem.js`). Facility alarm is separate (`security.level === FACILITY`) and widens guard cones.
+
+The last-known-position ghost records the last visible pose from guard or camera sight, never a hidden or heard position. It fades when a responder starts searching that spot or the lead goes cold. Replaying a level creates a fresh `world.juice`, including a fresh casing pool.
+
+### Mission complete
+
+1. Available objectives complete by hold-in-ring (`INTEL`/`SABOTAGE`), player-opened `DOOR`, or collected `KEYCARD`
+2. `opensAfter` walls are spliced; matching doors unlock
+3. All objectives done → `EXTRACT`; player inside extraction (and tutorial `extractionReady`) → `COMPLETE`
+4. `recordCompletion` writes best rating only on `COMPLETE`
+5. Ratings: `GHOST` (no detections/alarms/kills), `SHADOW` (kill, no detection/alarm), else `OPERATIVE`
+
+### Campaign unlock
+
+- New save starts `LEVELS[0]` (`field-training`)
+- Index `<= 1` is always selectable (training and Mission 01)
+- Later missions unlock when the previous `id` is completed, or the mission itself is completed
+- Sandbox unlock is session-only and does not write progress
+- `advance()` requires `phase === 'COMPLETE'` and a next level
+
+### Lighting and bodies
+
+1. `createLighting` copies `level.lights` / `level.lightSwitches`. Undefined `lights` leaves `world.lights` undefined.
+2. `updateConcealment` marks `player.isInShadow` / `body.isInShadow` from active pools plus line of sight through `solidObstacles`.
+3. Shadow scales guard detection range by `LIGHTING.shadowRangeScale` and visual suspicion by `LIGHTING.shadowSuspicionScale`.
+4. `F` / environment pill prefers `interactEnvironment` (switch, drag, drop) before sabotage, doors, and objectives. `C` still opens a door when an environment action is showing.
+5. Firing, peeking, or starting a takedown drops a dragged body.
+
+### Audio
+
+1. First `pointerdown` / `touchstart` / `keydown` (plus `pointerup` / `touchend` fallback) unlocks `AudioContext`
+2. Systems call `world.audio?.play*`
+3. `main.js` `syncAlarmAudio` starts/stops the siren from facility alarm, pause, hidden tab, and mission end
+4. Mute persists in `stealth.sfxMuted` and zeros `masterGain`; hearing/ripples unchanged
+
+## External integrations
+
+| Integration | Where | Notes |
+| --- | --- | --- |
+| Canvas 2D | `index.html` `#game`, `main.js` | DPR capped at 2 |
+| Pointer / keyboard | `src/core/input.js` | Touch sticks; mouse aim |
+| Web Audio | `src/systems/audioSystem.js` | `AudioContext` or `webkitAudioContext` |
+| `localStorage` | `levelManager.js`, `audioSystem.js` | Access can throw; catch and continue |
+| `matchMedia` | `main.js` | reduced motion, coarse pointer, portrait |
+| Static hosting | `npm run build` → `dist/` | Relative URLs; serve `index.html` for directory URLs |
+
+No network APIs, auth, or env vars.
+
+## Failure points
+
+- Missing HUD ID → `createHud` throws on first property access
+- Renamed level `id` → saved progress ignored for that mission
+- `solidObstacles` vs `guardObstacles`: closed doors block player/sight/bullets; guards path through unlocked doors and open them in `clearGuardDoorway`
+- `updateMission` exposure uses `world.walls` only when splicing `opensAfter`; door unlocks use `world.doors`
+- Audio stays silent until a user gesture; tests must not require a real `AudioContext`
+- Vitest is `node`: DOM tests mock elements (`src/ui/hud.test.js`)

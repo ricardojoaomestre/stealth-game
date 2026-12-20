@@ -1,0 +1,87 @@
+# Gotchas
+
+## Commands and environment
+
+- There is no lint, typecheck, or E2E script. `npm test` is the automated check.
+- `npm run dev` default URL is `http://localhost:5173/`; Vite may pick another port. Use the printed URL.
+- Static play without Vite: `python3 -m http.server 8000 --bind 127.0.0.1`. Opening `index.html` as a `file:` URL is not a documented path (`TODO: confirm` if that still works with modules).
+- `package.json` engines: Node `^20.19.0 || >=22.12.0`. README restates the same range.
+- This machine’s npm may print `Unknown env config "devdir"`. That warning is outside the repo; commands can still succeed.
+- No CI workflow is in the tree. `TODO: confirm` remote checks on GitHub.
+
+## Persistence
+
+- Progress key: `stealth.missionProgress.v1`. Only `{ [levelId]: { completed: true, bestRating } }` records with `completed === true` are loaded.
+- Mute key: `stealth.sfxMuted` (`'true'` / `'false'`).
+- New save (empty progress) starts Field Training. Saves that already have progress resume the first incomplete unlocked numbered mission.
+- Mission 01 stays selectable even if training is unfinished (`index <= 1`).
+- `recordCompletion` ignores `COMPROMISED` and does not downgrade a better stored rating.
+- Sandbox Unlock All is session-only.
+
+## Simulation traps
+
+- Silent walk cap is `MOVEMENT.silentWalkCap` (88). Footsteps and `LOUD` start only when `player.speed > SOUND.stepThreshold` (90). Walking at the cap is silent.
+- `interactDoor` returns `true` for a consumed press even when the door stays locked or a quiet-only door refuses a loud open.
+- `updateMission` fails after 2s of continuous guard `ALERT` sight. Breaking LOS resets `mission.exposure`. Tutorial fails on the first confirmed detection.
+- Cameras can confirm detection and dispatch guards; campaign compromise still keys off guard alert sight unless tutorial handling applies.
+- `createScenario` copies walls/doors; completing an objective splices `world.walls`. Do not assume authored arrays stay intact.
+- Guard `visionHalfAngle` in level data maps to `guardVisionHalfArc`. Default half-arc is `GUARD.visionHalfArc`.
+- `alertGuard(world, guard, …)` and `addSuspicion(world, guard, …)` take `world` first.
+- `showLevel` must set `world.audio = audio` after every load/replay. `createScenario` does not attach audio.
+- `fireShot` uses `Math.random` unless a test injects `random`.
+- `createLighting(undefined)` leaves `world.lights` undefined, which `updateConcealment` treats as fully lit. `lights: []` hides the player everywhere.
+- Current `LEVELS` all author lights. `campaign.test.js` asserts on/shootable lights, switches, and per-attempt reset.
+- Shadow scales each guard’s configured range by `160/360` and visual suspicion by `0.55`. Body discovery is 240 px lit / 75 px hidden (`GUARD.bodyVisionRange` / `GUARD.shadowBodyVisionRange`).
+- `F` (`interact`) tries environment first. When a switch or body is in reach, door use moves to `C`.
+- Hitstop skips the rest of the tick, including draining new actions on the next frozen steps. Queued input waits.
+- Firing, peeking, or a takedown drops `player.draggedBody`. Drag speed is capped at `BODY_DRAG.speed`.
+
+## Input and HUD
+
+- Canvas pointerdown is ignored unless `event.target === canvas`. If HUD buttons stop calling `stopPropagation`, taps start sticks.
+- Touch FIRE/COIN use `bindTap` because a second finger may not produce `click`.
+- OPEN uses `bindOpen` with a 250 ms debounce and `touchstart` `preventDefault`.
+- Locked OPEN stays enabled for buzz feedback; the sim still refuses to open.
+- FIRE stays enabled at 0 ammo while cooldown is 0. While dragging, FIRE and PEEK stay enabled so those actions can drop the body.
+- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-environment`, `#light-status`, `#game`, and summary nodes. HUD tests must mock those selectors.
+- Portrait pause sets `canvas.inert` and `.hud-area.inert` and calls `input.reset()`.
+
+## Audio
+
+- Browsers block `AudioContext` until a gesture. Unlock listeners are capture-phase on `pointerdown`, `touchstart`, `keydown`, `pointerup`, `touchend`.
+- Pending SFX queue is capped at 16 and drops requests older than 250 ms after resume.
+- `playFootstep` returns immediately unless `isRunning` is true.
+- Alarm siren is a looping voice; `audio.reset()` on level change must stop it.
+- Physical Safari / iOS audio unlock is not covered by Vitest. `TODO: confirm` on device if changing unlock listeners.
+
+## Tests
+
+- Environment is `node`. Do not assume `document`, `window`, or `AudioContext` exist unless the test stubs them.
+- `audioSystem.test.js` injects a fake browser/storage. Do not require real speakers.
+- Campaign tests (`campaign.test.js`) encode later-mission counts: index `>= 4` expects specific guard/camera/panel/objective totals. Adding content to Missions 04–06 requires updating that assertion.
+- `levelManager.test.js` expects a new manager’s unlock mask `[true, true, false, false, false, false, false]`.
+- No known slow/flaky suite in-repo. `TODO: confirm` if watch mode or CI ever shows timing flakes; current tests step the sim directly.
+
+## Build and demo
+
+- `vite.config.js` builds both `index.html` and `demo/index.html`. `base: './'` keeps asset URLs relative.
+- `dist/` and `node_modules/` are gitignored. Do not commit them.
+- `demo/` is a legacy single-file prototype, not the campaign game. `TODO: confirm` whether it should stay in the MPA build.
+- Deploy note in README: publish `dist/` to a static host that serves `index.html` for directory URLs. No host config is in the repo. `TODO: confirm` the production URL.
+
+## History leftovers
+
+- Commit `acbf7f9` mentions crouch; current `src/` has no crouch mechanic. Do not reintroduce it from that message.
+- `src/systems/audio.js` was removed; the engine is `src/systems/audioSystem.js`.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Blank page on static server | Served from repo root so `src/main.js` resolves; modules need HTTP |
+| `npm test` cannot find HUD nodes | Mock `querySelector` IDs used by `createHud` |
+| Mission stays locked | Previous level `id` completed? Sandbox off? `LEVELS` order changed? |
+| Guards walk through closed doors | Pathing used `solidObstacles` instead of `guardObstacles`, or door `locked`/`manualOnly` |
+| No sound | Gesture unlock, mute flag, `world.audio` assignment, `AudioContext` support |
+| Phone stuck paused | Viewport still portrait / `rotation-required` |
+| Progress reset after rename | Level `id` changed; storage still has the old key |
