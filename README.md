@@ -56,7 +56,7 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
-| Move | WASD walks silently; hold Shift to run | Drag on the left to walk silently; push past the dashed ring to run |
+| Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left to walk silently; push past the dashed ring to run |
 | Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** on the left to shoot; lifting the aim thumb cancels. |
 | Peek around a corner | Hold E when a corner is in reach | Hold **PEEK** on the left when it lights up |
 | Takedown | X when the prompt appears | Tap **TAKEDOWN** on the right when it appears |

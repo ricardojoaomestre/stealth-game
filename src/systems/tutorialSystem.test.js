@@ -79,6 +79,7 @@ describe('field training', () => {
     expect(gate('movement-gate').isOpen).toBe(false);
     walk(224, 360);
     expect(stage()).toBe('run');
+    expect(tutorialPrompt(world, false).text).toContain('Shift with WASD');
     expect(gate('movement-gate').isOpen).toBe(false);
     walk(360, 360, false);
     expect(gate('movement-gate').isOpen).toBe(true);

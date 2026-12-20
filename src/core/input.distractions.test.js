@@ -155,6 +155,28 @@ describe('playfield input', () => {
       dispatch(window, 'keyup', { code });
       expect(input.getMovement().silent).toBe(true);
     }
+    dispatch(window, 'keyup', { code: 'KeyW' });
+    expect(input.getMovement().tilt).toBe(0);
+  });
+
+  it('points the player at the mouse without walking, even with Shift held', () => {
+    const world = makeWorld();
+    const view = { x: -100, y: -100 };
+    const point = clientY => dispatch(canvas, 'pointermove', { pointerType: 'mouse', clientX: 110, clientY });
+    const step = () => updatePlayer(world, {
+      movement: input.getMovement(), aiming: input.isAiming(), aim: input.getAim(now), view,
+    }, STEP);
+
+    point(320);
+    for (let i = 0; i < 60; i++) step();
+    expect(world.player.angle).toBeCloseTo(Math.PI / 2, 1);
+    expect(world.player).toMatchObject({ x: 0, y: 0, speed: 0 });
+
+    dispatch(window, 'keydown', { code: 'ShiftLeft' });
+    point(40);
+    for (let i = 0; i < 60; i++) step();
+    expect(world.player.angle).toBeCloseTo(-Math.PI / 2, 1);
+    expect(world.player).toMatchObject({ x: 0, y: 0, speed: 0 });
   });
 
   it('queues peek once for a body drop even if the hold ends before the next tick', () => {

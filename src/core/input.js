@@ -5,7 +5,8 @@ const KEY_ACTIONS = {
   KeyF: 'interact', KeyX: 'takedown', KeyQ: 'suppressor',
   KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyC: 'objective', KeyE: 'peek',
 };
-const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
+const DIRECTION_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
 const walkZone = (INPUT.sprintThreshold - INPUT.deadzone) / (1 - INPUT.deadzone);
 const walkTilt = MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed;
@@ -18,7 +19,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
   const keys = new Set();
   const actions = [];
   const sticks = { move: makeStick(), aim: makeStick() };
-  const mouse = { id: null, x: 0, y: 0, lastActive: -Infinity };
+  const mouse = { id: null, x: NaN, y: NaN, lastActive: -Infinity };
   let outerRingFire = INPUT.outerRingFire;
   let quickTap = false;
   let triggerBlocked = false;
@@ -44,9 +45,11 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
   }
 
   function updateMouse(point, now) {
-    if (point.x !== mouse.x || point.y !== mouse.y) mouse.lastActive = now;
+    const moved = point.x !== mouse.x || point.y !== mouse.y;
+    if (moved) mouse.lastActive = now;
     mouse.x = point.x;
     mouse.y = point.y;
+    return moved;
   }
 
   function getStickAim() {
@@ -105,8 +108,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     const point = localPoint(event);
     const now = performance.now();
     if (event.pointerType !== 'touch') {
-      if (point.x !== mouse.x || point.y !== mouse.y) usingTouch = false;
-      updateMouse(point, now);
+      if (updateMouse(point, now)) usingTouch = false;
       return;
     }
     const { move, aim } = sticks;
@@ -166,7 +168,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     if (code === 'Space') {
       if (event.target.closest?.('button, a')) return;
       event.preventDefault();
-    } else if (!action && !MOVE_KEYS.includes(code)) {
+    } else if (!action && !DIRECTION_KEYS.includes(code) && !RUN_KEYS.includes(code)) {
       return;
     }
     usingTouch = false;
@@ -247,7 +249,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
         x: magnitude ? x / magnitude : 0,
         y: magnitude ? y / magnitude : 0,
         tilt: magnitude ? 1 : 0,
-        silent: !(keys.has('ShiftLeft') || keys.has('ShiftRight')),
+        silent: !RUN_KEYS.some(code => keys.has(code)),
       };
     },
   };
