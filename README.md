@@ -1,6 +1,6 @@
 # Stealth Shooter
 
-A top-down Canvas stealth game written in plain JavaScript. The game runs directly in the browser with native ES modules; Vite is optional.
+A top-down stealth game with 2D gameplay and a procedural Three.js view. The game runs directly in the browser with native ES modules; Vite is optional. The 3D view loads Three.js from jsDelivr and uses WebGL 2 with HDR render targets. If the CDN or graphics capabilities are unavailable, the original Canvas 2D view remains playable.
 
 ## Run locally
 
@@ -98,7 +98,8 @@ Campaign guards scan out to 340–390 px and cameras to 380 px. Cameras pause at
 
 ## Code map
 
-- `src/main.js` runs the fixed-step simulation and renders the world and touch sticks.
+- `src/main.js` runs the fixed-step simulation and draws the screen-space controls.
+- `src/render/` draws the procedural Three.js scene and its tactical markers from the existing 2D world. The same perspective camera projects markers and raycasts pointer aim onto the playfield.
 - `src/config.js` holds gameplay defaults. `src/entities/level.js` creates fresh runtime state from level data.
 - `src/entities/levels/` contains the mission data and campaign order. `src/systems/levelManager.js` handles loading, unlocking, and persistence.
 - `src/core/` handles input, camera, and collision geometry.

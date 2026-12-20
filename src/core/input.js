@@ -14,7 +14,7 @@ function makeStick() {
   return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
 }
 
-export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
+export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromStick } = {}) {
   const keys = new Set();
   const actions = [];
   const sticks = { move: makeStick(), aim: makeStick() };
@@ -51,7 +51,11 @@ export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
 
   function getStickAim() {
     const { aim } = sticks;
-    return aim.tilt ? { kind: 'angle', angle: Math.atan2(aim.dy, aim.dx), strength: aim.tilt } : autoAim;
+    if (!aim.tilt) return autoAim;
+    // The right stick keeps its relative gesture and trigger thresholds. The
+    // renderer can map that screen direction to the player's ground plane.
+    const angle = aimFromStick?.(aim.dx, aim.dy) ?? Math.atan2(aim.dy, aim.dx);
+    return { kind: 'angle', angle, strength: aim.tilt };
   }
 
   function getAim(now) {

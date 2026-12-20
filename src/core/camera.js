@@ -23,13 +23,25 @@ export function resizeCamera(camera, previous, viewport) {
 }
 
 export function screenToWorld({ x, y }, view) {
+  const hit = view.unprojectGround?.(x, y);
+  if (hit) return hit;
   const zoom = view.zoom ?? 1;
   return { x: view.x + x / zoom, y: view.y + y / zoom };
 }
 
 export function worldToScreen({ x, y }, view) {
+  if (view.projectGround) return view.projectGround(x, y);
   const zoom = view.zoom ?? 1;
   return { x: (x - view.x) * zoom, y: (y - view.y) * zoom };
+}
+
+// The simulation camera owns lead, peek and shake. The perspective renderer
+// follows the same ground target without changing the fixed-step camera state.
+export function cameraTarget(view, { width, height }) {
+  return {
+    x: view.x + width / (2 * view.zoom),
+    y: view.y + height / (2 * view.zoom),
+  };
 }
 
 export function addTrauma(camera, amount) {

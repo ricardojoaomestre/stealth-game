@@ -1,6 +1,6 @@
 # Architecture
 
-Client-only Canvas game. No server, database, queue, or cache. Persistence is browser `localStorage`.
+Client-only 2D simulation with a Three.js view and a Canvas 2D fallback. No application server or database. Persistence is browser `localStorage`.
 
 ## Layers
 
@@ -24,7 +24,8 @@ index.html / styles.css
 
 Allowed:
 
-- `main.js` → `config`, `core`, `systems`, `ui`
+- `main.js` → `config`, `core`, `systems`, `ui`, `render`
+- `render/*` → Three.js, `config`, `core`, and read-only system queries/drawing helpers
 - `ui/hud.js` → `config` and read-only system helpers (`doorCandidate`, `missionEnded`, …)
 - `systems/*` → `config`, `core`, other `systems`
 - `entities/level.js` → `config`, `core/camera`, system factories (`createDoors`, `createLighting`, `createJuice`, `createMission`, `createSecurity`, `createTutorial`), `levels`
@@ -138,14 +139,18 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 | Integration | Where | Notes |
 | --- | --- | --- |
-| Canvas 2D | `index.html` `#game`, `main.js` | DPR capped at 2 |
+| WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, procedural materials, half-float bloom |
+| Canvas 2D | `#game`, `main.js` | Input surface, screen-space controls and fallback |
 | Pointer / keyboard | `src/core/input.js` | Touch sticks; mouse aim |
 | Web Audio | `src/systems/audioSystem.js` | `AudioContext` or `webkitAudioContext` |
 | `localStorage` | `levelManager.js`, `audioSystem.js` | Access can throw; catch and continue |
 | `matchMedia` | `main.js` | reduced motion, coarse pointer, portrait |
 | Static hosting | `npm run build` → `dist/` | Relative URLs; serve `index.html` for directory URLs |
 
-No network APIs, auth, or env vars.
+The Three.js scene maps gameplay `(x, y)` onto ground `(x, 0, z)` with the same scale on both axes. It follows the existing camera lead, shake, and peek, and uses that perspective camera for ground raycasts. Sight, wall/door state, lights, and effects are read from the simulation; GPU shadows do not determine visibility or concealment.
+Append `?colliders` to show the authored collision footprints over the 3D geometry.
+
+No application APIs, auth, or env vars.
 
 ## Failure points
 

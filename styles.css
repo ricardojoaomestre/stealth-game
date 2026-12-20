@@ -27,6 +27,7 @@ body {
   -webkit-user-select: none;
 }
 
+#scene-3d,
 #game {
   position: fixed;
   inset: 0;
@@ -35,6 +36,11 @@ body {
   height: 100dvh;
   display: block;
   border: none;
+}
+
+#scene-3d { pointer-events: none; }
+
+#game {
   outline: none;
   touch-action: none;
   cursor: crosshair;

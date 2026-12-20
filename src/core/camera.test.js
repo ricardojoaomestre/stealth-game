@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraView, createCamera, resizeCamera, screenToWorld, updateCamera, worldToScreen } from './camera.js';
+import { cameraTarget, cameraView, createCamera, resizeCamera, screenToWorld, updateCamera, worldToScreen } from './camera.js';
 import { cornerPeek, createVisibility } from '../systems/visibilitySystem.js';
 
 const player = { x: 0, y: 0, angle: 0, speed: 0 };
@@ -7,6 +7,21 @@ const mobile = { width: 844, height: 390 };
 const desktop = { width: 950, height: 600 };
 
 describe('responsive camera', () => {
+  it('lets a rendered perspective view provide ground projection without changing the simulation camera', () => {
+    const camera = createCamera(player, mobile);
+    const view = cameraView(camera, true);
+    const projected = {
+      ...view,
+      projectGround: (x, y) => ({ x: 2 * x + 20, y: y / 2 + 40 }),
+      unprojectGround: (x, y) => y < 0 ? null : ({ x: (x - 20) / 2, y: (y - 40) * 2 }),
+    };
+    expect(cameraTarget(projected, mobile)).toEqual({ x: 30, y: 0 });
+    expect(worldToScreen({ x: 80, y: 20 }, projected)).toEqual({ x: 180, y: 50 });
+    expect(screenToWorld({ x: 180, y: 50 }, projected)).toEqual({ x: 80, y: 20 });
+    expect(screenToWorld({ x: 180, y: -1 }, projected)).toEqual(screenToWorld({ x: 180, y: -1 }, view));
+    expect(camera).not.toHaveProperty('unprojectGround');
+  });
+
   it('preserves the world center when resizing and round-trips pointer coordinates even with shake', () => {
     const camera = createCamera(player, desktop);
     expect(camera.zoom).toBe(1);

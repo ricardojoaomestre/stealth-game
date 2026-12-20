@@ -1,12 +1,12 @@
 # Stealth Shooter — agent entry
 
-Top-down Canvas stealth game in plain JavaScript. Native ES modules run in the browser; Vite is optional. The player walks, peeks, distracts, uses lights and bodies, and extracts through Field Training plus Missions 01–06 while guards, cameras, doors, and alarms simulate detection.
+Top-down stealth game in plain JavaScript. The simulation is 2D; the main view is Three.js with a Canvas 2D fallback. Native ES modules run in the browser; Vite is optional. Field Training and Missions 01–06 share the same simulation and renderer.
 
 ## Stack and commands
 
 | Item | Value |
 | --- | --- |
-| Runtime | Browser Canvas 2D, native ES modules (`"type": "module"`) |
+| Runtime | Three.js/WebGL 2 and Canvas 2D, native ES modules (`"type": "module"`) |
 | Node | `^20.19.0 \|\| >=22.12.0` (`package.json` `engines`) |
 | Bundler / tests | Vite `8.4.4`, Vitest `5.1.2` (lockfile). Dev deps only |
 | App type | Vite MPA, `base: './'` (`vite.config.js`) |
@@ -34,6 +34,7 @@ No `lint`, `typecheck`, or E2E scripts. No CI config in the repo. `TODO: confirm
 | --- | --- |
 | `index.html`, `styles.css` | Game shell, HUD IDs, touch layout, portrait pause overlay |
 | `src/main.js` | Loop, action dispatch, render, audio wiring |
+| `src/render/` | Three.js scene, procedural materials, HDR bloom, ground projection, tactical overlays |
 | `src/config.js` | Gameplay constants (`LOOP`, `MOVEMENT`, `AIM`, `WEAPON`, …) |
 | `src/core/` | `input.js`, `camera.js`, `math.js`, `vision.js` |
 | `src/entities/level.js` | `createScenario` — authored level → mutable runtime `world` |
@@ -48,7 +49,7 @@ No `lint`, `typecheck`, or E2E scripts. No CI config in the repo. `TODO: confirm
 
 - Keep native ES imports with explicit `.js` extensions.
 - Mutate the shared `world` object; do not introduce a store or framework.
-- Simulation stays in `src/systems/` and `src/core/`. `src/main.js` owns the loop and drawing of the player, guards, sticks, and HUD tick.
+- Simulation stays in `src/systems/` and `src/core/`. Three.js reads the 2D world without mutating it. `src/main.js` owns the loop, screen-space controls, and Canvas 2D fallback.
 - Guard hearing is `src/systems/acoustics.js`. Player-facing SFX is `src/systems/audioSystem.js`. Muting SFX must not change hearing.
 - Lighting and concealment live in `src/systems/lightingSystem.js`. Combat feedback and last-known-position ghosts live in `src/systems/juiceSystem.js`.
 - Omitting `lights` keeps a map fully lit. `lights: []` makes it dark. Campaign tests require every current level to author lights and switches.

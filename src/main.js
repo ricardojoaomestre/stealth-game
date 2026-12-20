@@ -1,5 +1,5 @@
 import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LOOP, MOVEMENT } from './config.js';
-import { cameraView, resizeCamera, updateCamera, updateCameraShake } from './core/camera.js';
+import { cameraView, resizeCamera, screenToWorld, updateCamera, updateCameraShake, worldToScreen } from './core/camera.js';
 import { createInput } from './core/input.js';
 import { segmentAabbTime, TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
@@ -29,6 +29,7 @@ import { createVisibility, drawPeekSightline, visibilityPath } from './systems/v
 import { createHud } from './ui/hud.js';
 
 const canvas = document.querySelector('#game');
+const sceneCanvas = document.querySelector('#scene-3d');
 const hudArea = document.querySelector('.hud-area');
 const ctx = canvas.getContext('2d');
 const lightmap = createLightmap(document);
@@ -36,7 +37,16 @@ const audio = createGameAudio();
 const hud = createHud(document, { audio });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
-const input = createInput(canvas, { onPlayfieldPress: hud.closeDrawer, touch: coarse.matches });
+const input = createInput(canvas, {
+  onPlayfieldPress: hud.closeDrawer,
+  touch: coarse.matches,
+  aimFromStick(dx, dy) {
+    if (!view.unprojectGround) return;
+    const center = worldToScreen(world.player, view);
+    const point = screenToWorld({ x: center.x + dx * INPUT.aimStickRadius, y: center.y + dy * INPUT.aimStickRadius }, view);
+    return Math.atan2(point.y - world.player.y, point.x - world.player.x);
+  },
+});
 const coarsePortrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
 const viewport = { width: window.innerWidth, height: window.innerHeight };
 const levels = createLevelManager(viewport);
@@ -45,6 +55,14 @@ let view = cameraView(world.camera, motion.matches);
 let rotationRequired = false;
 let last = null;
 let accumulator = 0;
+let renderer3D = null;
+
+// Keep the game playable while the static CDN modules load, and on browsers
+// without an HDR-capable WebGL context. This canvas always owns pointer input.
+import('./render/renderer3D.js').then(({ createRenderer3D }) => {
+  renderer3D = createRenderer3D(sceneCanvas, { mobile: coarse.matches || navigator.maxTouchPoints > 0 });
+  renderer3D?.resize(viewport, window.devicePixelRatio || 1);
+}).catch(error => console.warn('3D renderer unavailable; using Canvas 2D.', error));
 
 function syncAlarmAudio() {
   audio.playAlarmSiren(!rotationRequired && !document.hidden &&
@@ -83,6 +101,7 @@ function resize() {
   const pixelHeight = Math.round(height * dpr);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+  renderer3D?.resize({ width, height }, dpr);
   lightmap.resize(width, height);
   if (width === viewport.width && height === viewport.height) return;
   resizeCamera(world.camera, viewport, { width, height });
@@ -468,21 +487,13 @@ function drawStick(stick, color, r, threshold, highlight) {
   ring(stick.x + stick.dx * r * stick.magnitude, stick.y + stick.dy * r * stick.magnitude, 18, null, 0, color);
 }
 
-function render(now) {
+function drawFlatWorld(options, aim) {
   const { width, height } = viewport;
-  if (!width || !height) return;
-  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, camera, tutorial, juice } = world;
+  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, tutorial, juice } = world;
+  const { origin, walls: obstacles, sight, forward, contains, training, aiming } = options;
   const recoil = barrelRecoil(juice);
-  const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
-  const obstacles = solidObstacles(world);
-  const { forward, peripheral, contains } = createVisibility(player, obstacles, origin);
-  const sight = visibilityPath(forward, peripheral);
   const visibleGuards = guards.filter(contains);
-  const training = tutorial && !missionEnded(mission) ? tutorialPrompt(world, input.usingTouch) : null;
-  const aiming = input.isAiming();
-  view = cameraView(camera, motion.matches);
   const worldViewport = { width: width / view.zoom, height: height / view.zoom };
-  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.fillStyle = '#080a11';
   ctx.fillRect(0, 0, width, height);
 
@@ -549,14 +560,39 @@ function render(now) {
     if (contains(bullet)) ring(bullet.x, bullet.y, bullet.lethal ? 3.5 : 2.5, null, 0, '#fef08a');
   }
   drawImpactJuice(ctx, juice);
-  if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view, contains);
+  if (!missionEnded(mission)) drawDistractions(ctx, world, aim, view, contains);
   ctx.restore();
 
   drawPlayer(player, recoil, motion.matches);
   drawPeekSightline(ctx, player, origin);
   ctx.restore();
+}
 
-  drawMissionBearing(ctx, world, view, viewport, hud.height(), contains);
+function render(now) {
+  const { width, height } = viewport;
+  if (!width || !height) return;
+  const { player, camera, mission, tutorial } = world;
+  const reducedMotion = motion.matches;
+  const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
+  const walls = solidObstacles(world);
+  const visibility = createVisibility(player, walls, origin);
+  const sight = visibilityPath(visibility.forward, visibility.peripheral);
+  const aiming = input.isAiming();
+  const training = tutorial && !missionEnded(mission) ? tutorialPrompt(world, input.usingTouch) : null;
+  const perspective = renderer3D?.available;
+  view = cameraView(camera, reducedMotion);
+  if (perspective) view = renderer3D.prepareView(view, viewport);
+  const aim = input.getAim(now);
+  const options = { ...visibility, origin, walls, sight, aiming, aim, training, reducedMotion, now };
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  sceneCanvas.hidden = !perspective;
+  if (perspective) {
+    renderer3D.draw(world, options, view, viewport);
+    ctx.clearRect(0, 0, width, height);
+  } else {
+    drawFlatWorld(options, aim);
+  }
+  drawMissionBearing(ctx, world, view, viewport, hud.height(), visibility.contains);
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {
