@@ -4,11 +4,12 @@ import { isCirclePathClear } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
 import { getLevel } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
+import { throwCoin, updateDistractions } from './distractions.js';
 import { doorCandidate, interactDoor, updateDoors } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
-import { createMission, missionEnded, startObjectiveInteraction, stealthRating, updateMission } from './missionSystem.js';
+import { createMission, missionEnded, startObjectiveInteraction, stealthRating, tacticalBreakdown, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
-import { facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
+import { createSecurity, facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
 
 const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
@@ -22,39 +23,42 @@ describe('mission progression', () => {
   it.each([
     {
       level: perimeter, hold: 240,
-      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 840]],
-      inbound: [[474, 145], [473, 327], [362, 323], [329, 182], [164, 168]],
+      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 1080]],
+      inbound: [[474, 145], [473, 327], [362, 323, 180], [329, 182], [164, 168]],
     },
     {
-      level: surveillance, hold: 240,
+      level: surveillance, hold: 900,
       outbound: [
-        [275, 285], [275, 468], [360, 488, 90], [360, 621], [473, 621], [680, 618, 180],
-        [818, 639, 90], [1047, 621], [1035, 537], [1027, 441], [1020, 380, 90],
-        [1080, 342], [1080, 234], [1080, 132], [1004, 132],
+        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 660],
+        [818, 639], [1047, 621], [1035, 537, 1140], [1027, 441, 2580], [1020, 380, 60],
+        [1080, 342, 480], [1080, 234], [1080, 132], [1004, 132],
       ],
       inbound: [
-        [1080, 132, 1440], [1080, 234], [1080, 342], [1020, 380, 180], [1027, 441], [1035, 537],
-        [1047, 621, 90], [818, 639, 1080], [680, 618], [473, 621], [360, 621], [360, 488],
+        [1080, 132, 2700], [1080, 234, 60], [1080, 342], [1020, 380], [1027, 441], [1035, 537],
+        [1047, 621], [818, 639, 120], [680, 618, 120], [473, 621], [360, 621], [360, 488],
         [275, 468], [275, 285], [185, 285], [185, 180],
       ],
     },
     {
       level: commandVault, hold: 245,
       outbound: [
-        [540, 326], [540, 145, 90], [828, 149, 1530], [540, 145, 275], // Hack the terminal.
-        [540, 326, 3150], [333, 358], [333, 504, 1350], [451, 504],
-        [451, 665, 450], [661, 666], [666, 586], [951, 586, 450], // Enter via the service route.
-        [950, 744], [1208, 705, 90],
+        [540, 326, 300], [540, 145, 90], [828, 149, 1200], [540, 145, 720], // Hack the terminal.
+        [540, 326, 2700], [333, 358], [333, 504], [182, 504], [182, 795],
+        [428, 795], [439, 689], [542, 689], [667, 688], [667, 586], [951, 586],
+        [950, 744], [1208, 705],
       ],
       inbound: [
-        [950, 744], [949, 586], [663, 586], [661, 684, 450], [565, 684], [424, 666, 90],
-        [415, 502], [332, 504, 540], [333, 358, 180], [168, 327], [160, 165],
+        // Lure the aisle guard north, then cross the opening diagonally into shadow.
+        [950, 744], [950, 799], [945, 679, 0, [872, 523]], [947, 615, 20], [667, 688, 320],
+        [542, 689], [439, 689], [428, 795], [182, 795], [182, 504], [333, 504, 2020],
+        [333, 358, 200], [168, 327], [160, 165],
       ],
     },
   ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound }) => {
     const world = createScenario({ width: 800, height: 600 }, { level });
     const tick = (x = 0, y = 0, tilt = 0) => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
+      updateDistractions(world, STEP);
       updateSecurity(world, STEP);
       updateGuards(world, STEP);
       updateDoors(world, STEP);
@@ -62,7 +66,7 @@ describe('mission progression', () => {
     };
     const wait = frames => { for (let i = 0; i < frames; i++) tick(); };
     const walk = points => {
-      for (const [x, y, delay = 0] of points) {
+      for (const [x, y, delay = 0, bait] of points) {
         wait(delay);
         let reached = false;
         for (let i = 0; i < 1500; i++) {
@@ -77,6 +81,9 @@ describe('mission progression', () => {
           tick(dx / distance, dy / distance, Math.min(1, distance / 20));
         }
         expect(reached, `reached (${x}, ${y}) at ${world.mission.elapsed.toFixed(2)}s`).toBe(true);
+        if (bait) {
+          expect(throwCoin(world, { kind: 'pointer', x: bait[0], y: bait[1] }, { x: 0, y: 0, zoom: 1 })).toBe(true);
+        }
       }
     };
     walk(outbound);
@@ -225,10 +232,70 @@ describe('mission progression', () => {
     updateMission(world, 3);
     expect(world.mission.phase).toBe('OBJECTIVES');
     expect(world.mission.failureReason).toBeNull();
+    guard.seesPlayer = true;
+    updateMission(world, 2);
+    expect(tacticalBreakdown(world.mission)).toBe('Facility Alarm Triggered');
+  });
+
+  it('attributes capture to a camera dispatch without failing immediately on the camera pulse', () => {
+    const guard = makeGuard({ x: -75 });
+    const security = createSecurity([{ x: -100, y: 0, minAngle: 0, maxAngle: 0 }]);
+    const world = missionWorld({ guards: [guard], security });
+    updateSecurity(world, 2);
+    expect(world.mission.metrics.detections).toBe(1);
+    updateMission(world, 2);
+    expect(world.mission.phase).toBe('OBJECTIVES');
+    for (let i = 0; i < 240; i++) {
+      updateGuards(world, STEP);
+      updateMission(world, STEP);
+    }
+    expect(tacticalBreakdown(world.mission)).toBe('Caught by Security Camera');
+  });
+
+  it('retains a body lead through glimpses that then grow into a confirmed sighting', () => {
+    const guard = makeGuard();
+    const world = missionWorld({
+      player: makePlayer({ x: -250 }), guards: [guard], bodies: [{ x: 180, y: 0 }],
+    });
+    updateGuards(world, STEP);
+    expect(guard.target.kind).toBe('body');
+    expect(world.mission.failureReason).toBeNull();
+    world.player.x = 100;
+    for (let i = 0; i < 360; i++) {
+      updateGuards(world, STEP);
+      updateMission(world, STEP);
+    }
+    expect(tacticalBreakdown(world.mission)).toBe('Downed Body Discovered');
+  });
+
+  it('clears the previous lead when contact breaks and does not blame a later camera for an existing capture', () => {
+    const guard = makeGuard({ state: 'ALERT', seesPlayer: true, alertCause: 'camera' });
+    const world = missionWorld({ guards: [guard] });
+    updateMission(world, 1);
+    guard.seesPlayer = false;
+    updateMission(world, STEP);
+    Object.assign(guard, { seesPlayer: true, alertCause: 'guard' });
+    updateMission(world, 1);
+    guard.alertCause = 'camera';
+    updateMission(world, 1);
+    expect(tacticalBreakdown(world.mission)).toBe('Spotted by Guard');
   });
 });
 
 describe('mission metrics', () => {
+  it.each([
+    [{}, 'Ghost Run — Zero Detections & Zero Shots'],
+    [{ shotsFired: 1 }, 'Clean Infiltration — Zero Alarms'],
+    [{ detections: 1 }, 'Clean Infiltration — Zero Alarms'],
+    [{ alarms: 1 }, 'Extraction Secured — Escaped a Facility Alarm'],
+  ])('reports a victory highlight from the run metrics: %j', (metrics, highlight) => {
+    const world = missionWorld({ mission: createMission([], extraction) });
+    Object.assign(world.mission.metrics, metrics);
+    updateMission(world, STEP);
+    expect(world.mission.phase).toBe('COMPLETE');
+    expect(tacticalBreakdown(world.mission)).toBe(highlight);
+  });
+
   it('rates a facility alarm as OPERATIVE even without a confirmed sighting', () => {
     expect(stealthRating({ detections: 0, kills: 0, alarms: 1 })).toBe('OPERATIVE');
   });

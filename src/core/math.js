@@ -29,23 +29,28 @@ export function circleAabb(x, y, radius, wall) {
 
 // First intersection on [0, 1], or Infinity if the segment misses.
 export function segmentAabbTime(x, y, endX, endY, wall) {
+  const dx = endX - x, dy = endY - y;
+  const right = wall.x + wall.w, bottom = wall.y + wall.h;
   let enter = 0;
   let exit = 1;
-  for (const [origin, delta, min, max] of [
-    [x, endX - x, wall.x, wall.x + wall.w],
-    [y, endY - y, wall.y, wall.y + wall.h],
-  ]) {
-    if (delta === 0) {
-      if (origin < min || origin > max) return Infinity;
-      continue;
-    }
-    const a = (min - origin) / delta;
-    const b = (max - origin) / delta;
+  // Keep the slab test allocation-free: both sight masks cast many of these
+  // segments each frame, and the same query runs in the fixed-step simulation.
+  if (dx === 0) {
+    if (x < wall.x || x > right) return Infinity;
+  } else {
+    const a = (wall.x - x) / dx, b = (right - x) / dx;
     enter = Math.max(enter, Math.min(a, b));
     exit = Math.min(exit, Math.max(a, b));
     if (enter > exit) return Infinity;
   }
-  return enter;
+  if (dy === 0) {
+    if (y < wall.y || y > bottom) return Infinity;
+  } else {
+    const a = (wall.y - y) / dy, b = (bottom - y) / dy;
+    enter = Math.max(enter, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+  }
+  return enter > exit ? Infinity : enter;
 }
 
 export function segmentCircleTime(x, y, endX, endY, cx, cy, radius) {

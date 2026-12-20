@@ -1,9 +1,9 @@
-import { GUARD, SECURITY } from '../config.js';
+import { GUARD, LIGHTING, SECURITY } from '../config.js';
 import { clamp, hasLineOfSight, TAU } from '../core/math.js';
 import { drawVisionCone, visionSample } from '../core/vision.js';
 import { emitSound, showRipple } from './acoustics.js';
 import { guardObstacles, solidObstacles } from './doorSystem.js';
-import { alertGuard, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
+import { alertGuard, noteDetection, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
 import { trackPlayerSight } from './juiceSystem.js';
 
@@ -44,25 +44,29 @@ export function createSecurity(cameras = [], panels = []) {
 }
 
 export const facilityAlarmActive = ({ security }) => security?.level === ALARM_LEVEL.FACILITY;
-export const guardVisionHalfArc = (world, guard) =>
-  (guard?.visionHalfAngle ?? GUARD.visionHalfArc) * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
+export function guardVisionHalfArc(world, guard, player) {
+  const base = guard?.visionHalfAngle ?? GUARD.visionHalfArc;
+  const litBonus = player?.isInShadow === false
+    ? Math.min(base * (LIGHTING.litVisionScale - 1), LIGHTING.litVisionMaxBonus) : 0;
+  return (base + litBonus) * (facilityAlarmActive(world) ? SECURITY.alarmVisionScale : 1);
+}
 export const canUseAlarm = (world, panel) =>
   !panel.linkedCameraId && !panel.sabotaged && !facilityAlarmActive(world);
 
-function dispatch(world, guard, point) {
-  alertGuard(world, guard, point, 'dispatch', { redirect: true });
+function dispatch(world, guard, point, cause) {
+  alertGuard(world, guard, point, 'dispatch', { redirect: true, cause });
 }
 
 function pulseCamera(world, camera) {
-  const { security, player, mission } = world;
+  const { security, player } = world;
   security.level = Math.max(security.level, ALARM_LEVEL.LOCAL);
   rememberPlayerPosition(world, player);
-  if (mission) mission.metrics.detections++;
+  noteDetection(world, 'camera');
   showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
   camera.dispatchTargets = new WeakMap();
   for (const guard of world.guards) {
     if (distance(camera, guard) > cameraConfig.pulseRadius) continue;
-    dispatch(world, guard, player);
+    dispatch(world, guard, player, 'camera');
     camera.dispatchTargets.set(guard, guard.target);
   }
 }
@@ -150,7 +154,7 @@ export function triggerFacilityAlarm(world, guard) {
   const point = security.lastKnownPosition ?? guard.target;
   for (const responder of world.guards) {
     responder.alarmRun = null;
-    dispatch(world, responder, point);
+    dispatch(world, responder, point, 'alarm');
   }
 }
 
@@ -160,10 +164,11 @@ function inSabotageRange(world, panel) {
     hasLineOfSight(player.x, player.y, panel.x, panel.y, solidObstacles(world));
 }
 
-export function sabotageCandidate(world) {
+export function sabotageCandidate(world, accepts) {
   let candidate = null;
   let nearest = Infinity;
   for (const panel of world.security?.panels ?? []) {
+    if (accepts && !accepts(panel)) continue;
     if (panel.linkedCameraId
       ? !world.security.cameras.some(camera => camera.id === panel.linkedCameraId && !camera.disabled)
       : !canUseAlarm(world, panel)) continue;
@@ -175,8 +180,7 @@ export function sabotageCandidate(world) {
   return candidate;
 }
 
-export function startSabotage(world) {
-  const panel = sabotageCandidate(world);
+export function startSabotage(world, panel = sabotageCandidate(world)) {
   if (!panel) return false;
   if (panel.linkedCameraId) {
     powerDown(world.security.cameras.find(camera => camera.id === panel.linkedCameraId));
@@ -184,7 +188,7 @@ export function startSabotage(world) {
     world.audio?.playPanelInteract();
     return true;
   }
-  world.security.sabotage ??= { panel, elapsed: 0 };
+  if (world.security.sabotage?.panel !== panel) world.security.sabotage = { panel, elapsed: 0 };
   return true;
 }
 

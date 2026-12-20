@@ -2,8 +2,8 @@ import { INPUT, MOVEMENT } from '../config.js';
 import { clamp } from './math.js';
 
 const KEY_ACTIONS = {
-  KeyF: 'interact', KeyX: 'takedown', KeyQ: 'suppressor',
-  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyC: 'objective', KeyE: 'peek',
+  KeyF: 'interact', KeyX: 'interact', KeyC: 'interactSecondary', KeyQ: 'suppressor',
+  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyE: 'peek',
 };
 const DIRECTION_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];

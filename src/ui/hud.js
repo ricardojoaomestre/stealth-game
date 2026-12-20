@@ -1,10 +1,10 @@
 import { SECURITY } from '../config.js';
 import { isFootstepLoud } from '../systems/acoustics.js';
-import { doorAction, doorCandidate, KEY_COLORS } from '../systems/doorSystem.js';
+import { KEY_COLORS } from '../systems/doorSystem.js';
 import { hasAlertSight } from '../systems/guardAwareness.js';
-import { currentObjective, missionEnded, objectiveInReach, stealthRating } from '../systems/missionSystem.js';
-import { canReload, environmentalAction, isLocked } from '../systems/playerSystem.js';
-import { facilityAlarmActive, sabotageCandidate } from '../systems/securitySystem.js';
+import { currentObjective, missionEnded, stealthRating, tacticalBreakdown } from '../systems/missionSystem.js';
+import { canReload, contextualActions, isLocked } from '../systems/playerSystem.js';
+import { facilityAlarmActive } from '../systems/securitySystem.js';
 
 function badge(element, text, tone = '') {
   if (element.textContent !== text) element.textContent = text;
@@ -51,7 +51,7 @@ function bindTap(button, activate) {
   });
 }
 
-function bindOpen(button, activate) {
+function bindInteract(button, activate) {
   const debounceMs = 250;
   let lastPress = -Infinity;
   const press = event => {
@@ -122,7 +122,7 @@ export function createHud(root = document, { audio } = {}) {
   const lightStatus = byId('light-status');
   const alert = byId('alert-status');
   const focus = byId('focus-status');
-  const actions = Object.fromEntries(['fire', 'peek', 'coin', 'reload', 'takedown', 'sabotage', 'hack', 'open', 'environment']
+  const actions = Object.fromEntries(['fire', 'peek', 'coin', 'reload', 'interact']
     .map(name => [name, { button: byId(`btn-${name}`), prompt: byId(`key-${name}`) }]));
   const trigger = byId('btn-trigger');
   const outerRing = byId('btn-outer-ring');
@@ -138,10 +138,9 @@ export function createHud(root = document, { audio } = {}) {
   const guide = byId('tutorial-guide');
   const step = byId('tutorial-step');
   const instruction = byId('tutorial-instruction');
-  const openKey = byId('open-key');
-  const openLabel = byId('open-label');
-  const environmentLabel = byId('environment-label');
-  const sabotageLabel = byId('sabotage-label');
+  const interactLabel = byId('interact-label');
+  const secondaryPrompt = byId('key-interact-secondary');
+  const secondaryLabel = byId('interact-secondary-label');
   const objective = byId('mission-status');
   const summary = byId('mission-summary');
   const debrief = byId('summary-debrief');
@@ -154,7 +153,7 @@ export function createHud(root = document, { audio } = {}) {
   const shots = byId('summary-shots');
   const takedowns = byId('summary-takedowns');
   const time = byId('summary-time');
-  const reason = byId('summary-reason');
+  const breakdown = byId('summary-breakdown-value');
   let releasePeek = () => {};
   let levelManager;
 
@@ -220,7 +219,7 @@ export function createHud(root = document, { audio } = {}) {
     byId('summary-mission').textContent = levels.current.codeName;
     summary.dataset.outcome = complete ? 'success' : 'failure';
     title.textContent = complete ? 'MISSION COMPLETE' : 'MISSION COMPROMISED';
-    reason.textContent = complete ? 'Extraction confirmed' : mission.failureReason ?? 'Mission failed';
+    breakdown.textContent = tacticalBreakdown(mission);
     rating.textContent = stealthRating(mission.metrics);
     shots.textContent = String(mission.metrics.shotsFired);
     takedowns.textContent = String(mission.metrics.takedowns);
@@ -231,15 +230,18 @@ export function createHud(root = document, { audio } = {}) {
     summary.scrollTop = 0;
   }
 
-  function actionState(name, available, contextual = false, keyboardAvailable = available) {
+  function actionState(name, available) {
     const { button, prompt } = actions[name];
     if (button.disabled === available) button.disabled = !available;
-    if (contextual) {
-      if (button.hidden === available) button.hidden = !available;
-      if (prompt.hidden === keyboardAvailable) prompt.hidden = !keyboardAvailable;
-    }
-    const disabled = String(!keyboardAvailable);
+    const disabled = String(!available);
     if (prompt.getAttribute('aria-disabled') !== disabled) prompt.setAttribute('aria-disabled', disabled);
+  }
+
+  function updateKeycards(player) {
+    for (const [color, element] of cards) {
+      const hidden = !player.keycards?.has(color);
+      if (element.hidden !== hidden) element.hidden = hidden;
+    }
   }
 
   return {
@@ -268,6 +270,7 @@ export function createHud(root = document, { audio } = {}) {
       releasePeek();
       showDrawer(false);
       updateSelector(levels);
+      updateKeycards(levels.world.player);
       if (focus) byId('game').focus({ preventScroll: true });
       intro.hidden = true;
       guide.hidden = true;
@@ -310,29 +313,19 @@ export function createHud(root = document, { audio } = {}) {
         showDebrief();
         levelSelect.focus();
       });
-      for (const action of ['takedown', 'reload', 'hack']) {
-        bindTap(actions[action].button, () => enqueue(action));
-      }
-      bindOpen(actions.open.button, () => enqueue('open'));
+      bindTap(actions.reload.button, () => enqueue('reload'));
+      bindInteract(actions.interact.button, () => enqueue('interact'));
       for (const [button, action] of [
         [outerRing, 'outerRingMode'],
         [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
         button.addEventListener('click', () => enqueue(action));
       }
-      // Start on press, including a secondary touch. A keyboard click has no pointer press.
-      const { button: sabotage } = actions.sabotage;
-      sabotage.addEventListener('pointerdown', event => { if (!sabotage.disabled && event.button === 0) enqueue('sabotage'); });
-      sabotage.addEventListener('click', event => { if (!sabotage.disabled && event.detail === 0) enqueue('sabotage'); });
       bindTap(actions.fire.button, touch => enqueue('fire', { usePointer: !touch }));
       bindTap(actions.coin.button, touch => enqueue('throwCoin', { usePointer: !touch }));
-      bindTap(actions.environment.button, () => {
-        const action = actions.environment.button.dataset.action;
-        if (action) enqueue(action);
-      });
     },
     update(world, { aiming, peeking, moving, quickTap, outerRingFire, training, touch }, levels) {
-      const { player, guards, cqcCandidate, mission, security } = world;
+      const { player, guards, mission, security } = world;
       if (mission.elapsed >= 3 - 1e-9) intro.hidden = true;
       const locked = isLocked(player);
       const exposed = guards.some(hasAlertSight);
@@ -348,15 +341,13 @@ export function createHud(root = document, { audio } = {}) {
         badge(step, training.title);
         badge(instruction, training.text);
       }
-      const door = playing && doorCandidate(world);
-      const doorVerb = door && doorAction(world, door);
-      const lockedLabel = door && (door.keyColor ? `LOCKED (${door.keyColor} KEY)` : 'LOCKED · ACCESS REQUIRED');
-      const doorLabel = doorVerb === 'LOCKED' ? lockedLabel : doorVerb;
-      const environment = playing && environmentalAction(world);
+      const candidates = contextualActions(world, moving);
+      const primary = candidates.next().value;
+      const secondary = candidates.next().value;
 
       badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
       badge(coins, `COIN ${player.coins}`, player.coins === 0 ? 'warn' : '');
-      for (const [color, element] of cards) element.hidden = !player.keycards?.has(color);
+      updateKeycards(player);
       badge(stealth, loud ? 'LOUD' : 'SILENT', loud ? 'warn' : 'safe');
       badge(lightStatus, player.isInShadow ? 'HIDDEN' : 'LIT', player.isInShadow ? 'safe' : 'warn');
       alert.hidden = !(alarm || exposed || alerted || suspicious);
@@ -365,8 +356,10 @@ export function createHud(root = document, { audio } = {}) {
       if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
       else if (mission.phase === 'COMPROMISED') badge(objective, 'Mission compromised', 'danger');
       else if (exposed) badge(objective, 'Break line of sight!', 'danger');
-      else if (doorVerb === 'LOCKED') badge(objective, lockedLabel, 'warn');
-      else if (doorVerb === 'UNLOCK') badge(objective, touch ? 'Keycard ready · UNLOCK' : `UNLOCK [${environment ? 'C' : 'F'}]`, 'safe');
+      else if (primary?.label === 'LOCKED') badge(objective, primary.description, 'warn');
+      else if (primary?.label === 'UNLOCK' || (!touch && secondary?.label === 'UNLOCK')) {
+        badge(objective, touch ? 'Keycard ready · UNLOCK' : `UNLOCK [${primary?.label === 'UNLOCK' ? 'F' : 'C'}]`, 'safe');
+      }
       else if (training) badge(objective, 'Field Training');
       else if (mission.phase === 'EXTRACT') badge(objective, 'Objectives secured · Reach green extraction', 'safe');
       else {
@@ -386,39 +379,20 @@ export function createHud(root = document, { audio } = {}) {
       actionState('peek', free && (!!world.peekCandidate || !!player.draggedBody));
       actionState('coin', free && player.coins > 0);
       actionState('reload', free && canReload(world));
-      actionState('takedown', free && !!cqcCandidate, true);
-      const sabotage = actions.sabotage.button;
-      const panel = free && sabotageCandidate(world);
-      const cameraControl = !!panel?.linkedCameraId;
-      actionState('sabotage', !!panel, true, !!panel && !environment);
-      badge(sabotage, cameraControl ? 'DISABLE CAM' : 'SABOTAGE');
-      badge(sabotageLabel, cameraControl ? 'Disable camera' : 'Sabotage');
-      const panelLabel = cameraControl ? 'Disable security camera' : 'Sabotage alarm panel';
-      if (sabotage.getAttribute('aria-label') !== panelLabel) sabotage.setAttribute('aria-label', panelLabel);
-      const inReach = free && !moving && objectiveInReach(world);
-      actionState('hack', inReach?.type === 'SABOTAGE', true);
-      // A locked door can be tried for feedback; the simulation still refuses to open it.
-      actionState('open', !!door || inReach?.type === 'INTEL', true);
-      badge(actions.open.button, doorLabel || 'OPEN');
-      badge(openLabel, doorLabel || 'OPEN');
-      badge(openKey, door && !environment ? 'F' : 'C');
-      actionState('environment', !!environment, true);
-      if (environment) {
-        const { kind } = environment;
-        const label = kind === 'DRAG' || kind === 'DROP' ? `${kind} BODY` : kind;
-        const action = kind === 'DRAG' ? 'dragBody' : kind === 'DROP' ? 'dropBody' : 'lightSwitch';
-        const { button } = actions.environment;
-        badge(button, kind);
-        badge(environmentLabel, label);
-        if (button.dataset.action !== action) {
-          button.dataset.action = action;
-          button.setAttribute('aria-label', label);
-        }
-      }
-      const progress = panel && security?.sabotage?.panel === panel
-        ? Math.floor(security.sabotage.elapsed / SECURITY.panel.sabotageTime * 100) : 0;
-      const percent = `${progress}%`;
-      if (sabotage.style.getPropertyValue('--progress') !== percent) sabotage.style.setProperty('--progress', percent);
+      const { button } = actions.interact;
+      actionState('interact', !!primary);
+      badge(button, primary?.label ?? 'ACT');
+      badge(interactLabel, primary?.description ?? primary?.label ?? 'ACT');
+      const accessibleLabel = primary?.description ?? primary?.label ?? 'Interact';
+      if (button.getAttribute('aria-label') !== accessibleLabel) button.setAttribute('aria-label', accessibleLabel);
+      if (secondaryPrompt.hidden === !!secondary) secondaryPrompt.hidden = !secondary;
+      if (secondary) badge(secondaryLabel, secondary.description ?? secondary.label);
+      const sabotage = security?.sabotage;
+      const progress = primary?.kind === 'panel' && sabotage?.panel === primary.target
+        ? sabotage.elapsed / SECURITY.panel.sabotageTime
+        : primary?.kind === 'objective' ? primary.target.progress / primary.target.holdTime : 0;
+      const percent = `${Math.floor(progress * 100)}%`;
+      if (button.style.getPropertyValue('--progress') !== percent) button.style.setProperty('--progress', percent);
 
       for (const [button, label, active, key] of [
         [trigger, 'Quick-Tap', quickTap, 'M'], [suppressor, 'Suppressor', player.suppressed, 'Q'],

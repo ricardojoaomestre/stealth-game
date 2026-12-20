@@ -32,7 +32,7 @@
 - `createLighting(undefined)` leaves `world.lights` undefined, which `updateConcealment` treats as fully lit. `lights: []` hides the player everywhere.
 - Current `LEVELS` all author lights. `campaign.test.js` asserts on/shootable lights, switches, and per-attempt reset.
 - Shadow scales each guard’s configured range by `160/360` and visual suspicion by `0.55`. Body discovery is 240 px lit / 75 px hidden (`GUARD.bodyVisionRange` / `GUARD.shadowBodyVisionRange`).
-- `F` (`interact`) tries environment first. When a switch or body is in reach, door use moves to `C`.
+- `F`, `X`, and the interaction pill use the highest-priority action. `C` is inert unless a second target is available. Locked or blocked doors are sorted after usable actions.
 - Hitstop skips the rest of the tick, including draining new actions on the next frozen steps. Queued input waits.
 - Firing, peeking, or a takedown drops `player.draggedBody`. Drag speed is capped at `BODY_DRAG.speed`.
 
@@ -40,10 +40,10 @@
 
 - Canvas pointerdown is ignored unless `event.target === canvas`. If HUD buttons stop calling `stopPropagation`, taps start sticks.
 - Touch FIRE/COIN use `bindTap` because a second finger may not produce `click`.
-- OPEN uses `bindOpen` with a 250 ms debounce and `touchstart` `preventDefault`.
-- Locked OPEN stays enabled for buzz feedback; the sim still refuses to open.
+- INTERACT uses `bindInteract` with a 250 ms debounce and `touchstart` `preventDefault`.
+- LOCKED stays available for buzz feedback; the sim still refuses to open.
 - FIRE stays enabled at 0 ammo while cooldown is 0. While dragging, FIRE and PEEK stay enabled so those actions can drop the body.
-- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-environment`, `#light-status`, `#game`, and summary nodes. HUD tests must mock those selectors.
+- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-interact`, `#light-status`, `#game`, and summary nodes. HUD tests must mock those selectors.
 - Portrait pause sets `canvas.inert` and `.hud-area.inert` and calls `input.reset()`.
 
 ## Audio

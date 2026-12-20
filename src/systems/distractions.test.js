@@ -149,9 +149,13 @@ describe('guard distraction', () => {
 
   it('leaves a rear takedown opening while a guard investigates a lure', () => {
     const guard = makeGuard({ x: 100 });
-    const world = makeWorld({ player: makePlayer({ x: 68 }), guards: [guard] });
+    const world = makeWorld({ player: makePlayer({ x: 44, speed: 88 }), guards: [guard] });
     emitSound(world, 160, 0, SOUND.coin, 'coin');
-    updateGuards(world, STEP);
+    for (let i = 0; i < 10; i++) {
+      world.player.x += world.player.speed * STEP;
+      updateGuards(world, STEP);
+      expect(guard.seesPlayer).toBe(false);
+    }
     expect(guard).toMatchObject({ state: 'SUSPICIOUS', seesPlayer: false });
     updateCqcCandidate(world);
     expect(world.cqcCandidate).toBe(guard);

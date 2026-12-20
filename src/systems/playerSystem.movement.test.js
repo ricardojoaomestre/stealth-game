@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOVEMENT, SOUND } from '../config.js';
-import { makeWorld, STEP } from '../test/fixtures.js';
+import { makeGuard, makeWorld, STEP } from '../test/fixtures.js';
+import { footstepRadius, updateFootsteps } from './acoustics.js';
 import { updatePlayer } from './playerSystem.js';
 
 const idle = { x: 0, y: 0, tilt: 0, silent: false };
@@ -49,7 +50,7 @@ describe('tactical movement', () => {
     const walk = { ...east, silent: true };
     for (let i = 0; i < 120; i++) step(world, walk);
     expect(world.player.speed).toBe(MOVEMENT.defaultWalkSpeed);
-    expect(world.player.speed).toBeLessThan(SOUND.stepThreshold);
+    expect(world.player.speed).toBe(SOUND.stepThreshold);
     expect(world.ripples).toHaveLength(0);
 
     for (let i = 0; i < 120; i++) step(world, east);
@@ -59,6 +60,30 @@ describe('tactical movement', () => {
     step(world, walk);
     expect(world.player.speed).toBe(MOVEMENT.defaultWalkSpeed);
     expect(world.ripples).toHaveLength(0);
+  });
+
+  it('uses the exact live footstep radius for hearing immediately above the walk cap', () => {
+    const world = makeWorld();
+    const { player } = world;
+    player.speed = MOVEMENT.silentWalkCap;
+    expect(footstepRadius(player)).toBe(0);
+    updateFootsteps(world, STEP);
+    expect(world.ripples).toEqual([]);
+
+    player.speed += 0.1;
+    const radius = footstepRadius(player);
+    expect(radius).toBeGreaterThan(SOUND.stepMin);
+    const listener = makeGuard({ x: radius }), outOfRange = makeGuard({ x: radius + 0.1 });
+    world.guards.push(listener, outOfRange);
+    updateFootsteps(world, STEP);
+    expect(world.ripples[0].maxRadius).toBe(radius);
+    expect(listener.suspicion).toBeGreaterThan(0);
+    expect(outOfRange.suspicion).toBe(0);
+
+    player.speed = MOVEMENT.maxRunSpeed;
+    expect(footstepRadius(player)).toBe(SOUND.stepMax);
+    player.draggedBody = {};
+    expect(footstepRadius(player)).toBe(0);
   });
 
   it('detects corner cover without applying movement or changing the player hitbox', () => {

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { VISIBILITY } from '../config.js';
 import { TAU } from '../core/math.js';
-import { cornerPeek, createVisibility } from './visibilitySystem.js';
+import { cornerPeek, createVisibility, sightGradient } from './visibilitySystem.js';
 
 const origin = { x: 0, y: 0, angle: 0 };
 
@@ -45,30 +45,38 @@ describe('player visibility', () => {
     expect(cornerPeek(origin, [...walls, { x: -100, y: -34, w: 200, h: 10 }])).toBeNull();
   });
 
-  it('covers the full near circle and only the forward 135° cone beyond it', () => {
-    const { peripheral, forward, contains } = createVisibility(origin, []);
+  it('covers the full 430px circle regardless of facing, including the fog rim', () => {
+    const { radial, peek, contains } = createVisibility(origin, []);
+    expect(peek).toEqual([]);
+    expect(createVisibility({ ...origin, angle: Math.PI }, []).radial).toEqual(radial);
     for (let angle = 0.01; angle < TAU; angle += 0.027) {
       const point = radius => ({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
-      const withinCone = Math.min(angle, TAU - angle) < VISIBILITY.halfArc;
-      expect(insidePolygon(point(VISIBILITY.peripheralRadius - 0.01), peripheral)).toBe(true);
-      expect(contains(point(VISIBILITY.peripheralRadius - 0.01))).toBe(true);
-      expect(contains(point(VISIBILITY.peripheralRadius + 1))).toBe(withinCone);
-      expect(insidePolygon(point(VISIBILITY.forwardRange - 0.01), forward)).toBe(withinCone);
-      expect(contains(point(VISIBILITY.forwardRange - 0.01))).toBe(withinCone);
-      expect(contains(point(VISIBILITY.forwardRange + 1))).toBe(false);
+      expect(insidePolygon(point(VISIBILITY.fogRadius - 0.01), radial)).toBe(true);
+      expect(contains(point(VISIBILITY.fogRadius - 0.01))).toBe(true);
+      expect(contains(point(VISIBILITY.fogRadius + 1))).toBe(false);
     }
   });
 
-  it('does not reveal a guard through a wall even within the 110px peripheral radius', () => {
-    const { peripheral, contains } = createVisibility(origin, [{ x: 18, y: -15, w: 12, h: 30 }]);
+  it('shares a smooth 290px-to-430px gradient between renderers', () => {
+    const gradient = { addColorStop: vi.fn() };
+    const ctx = { createRadialGradient: vi.fn(() => gradient) };
+    expect(sightGradient(ctx, origin, String)).toBe(gradient);
+    expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 290, 0, 0, 430);
+    expect(gradient.addColorStop.mock.calls.map(([, fade]) => Number(fade))).toEqual([
+      0, 0.04296875, 0.15625, 0.31640625, 0.5, 0.68359375, 0.84375, 0.95703125, 1,
+    ]);
+  });
+
+  it('does not reveal a nearby guard through a wall, even behind the player', () => {
+    const { radial, contains } = createVisibility(origin, [{ x: -30, y: -15, w: 12, h: 30 }]);
     for (const [point, visible] of [
-      [{ x: 12, y: 0 }, true],
-      [{ x: -40, y: 0 }, true],
-      [{ x: 40, y: 0 }, false],
-      [{ x: 40, y: 31 }, false],
-      [{ x: 40, y: 36 }, true],
+      [{ x: -12, y: 0 }, true],
+      [{ x: 40, y: 0 }, true],
+      [{ x: -40, y: 0 }, false],
+      [{ x: -40, y: 31 }, false],
+      [{ x: -40, y: 36 }, true],
     ]) {
-      expect(insidePolygon(point, peripheral)).toBe(visible);
+      expect(insidePolygon(point, radial)).toBe(visible);
       expect(contains(point)).toBe(visible);
     }
   });
@@ -80,18 +88,35 @@ describe('player visibility', () => {
     ];
     const point = { x: 180, y: 2.5 };
     const open = createVisibility(origin, walls);
-    expect(insidePolygon(point, open.forward)).toBe(true);
+    expect(insidePolygon(point, open.radial)).toBe(true);
     expect(open.contains(point)).toBe(true);
 
     const closed = createVisibility(origin, [...walls, { x: 100, y: 1, w: 10, h: 1 }]);
-    expect(insidePolygon(point, closed.forward)).toBe(false);
+    expect(insidePolygon(point, closed.radial)).toBe(false);
     expect(closed.contains(point)).toBe(false);
   });
 
   it('lights the full visible corner formed by two intersecting wall edges', () => {
     const walls = [{ x: 100, y: 0, w: 50, h: 170 }, { x: 0, y: 120, w: 170, h: 20 }];
-    const { forward } = createVisibility(origin, walls);
-    expect(insidePolygon({ x: 99.99, y: 119.99 }, forward)).toBe(true);
-    expect(insidePolygon({ x: 100.01, y: 120.01 }, forward)).toBe(false);
+    const { radial } = createVisibility(origin, walls);
+    expect(insidePolygon({ x: 99.99, y: 119.99 }, radial)).toBe(true);
+    expect(insidePolygon({ x: 100.01, y: 120.01 }, radial)).toBe(false);
+  });
+
+  it('adds corner sight without moving the base radius or leaning through cover', () => {
+    const walls = [{ x: 0, y: 0, w: 200, h: 30 }];
+    const player = { x: 20, y: -18 };
+    const lean = { x: -6, y: -18 };
+    const aroundCorner = { x: -25, y: 65 };
+    const behindCover = { x: 60, y: 150 };
+    const beyondRange = { x: -411, y: -18 };
+    const sight = createVisibility(player, walls, lean);
+    expect(insidePolygon(aroundCorner, sight.radial)).toBe(false);
+    expect(insidePolygon(aroundCorner, sight.peek)).toBe(true);
+    expect(sight.contains(aroundCorner)).toBe(true);
+    expect(sight.contains(behindCover)).toBe(false);
+    expect(insidePolygon(beyondRange, sight.peek)).toBe(false);
+    expect(sight.contains(beyondRange)).toBe(false);
+    expect(createVisibility(player, [...walls, { x: 2, y: -25, w: 5, h: 9 }], lean).peek).toEqual([]);
   });
 });

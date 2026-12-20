@@ -34,6 +34,17 @@ describe('playfield input', () => {
     vi.unstubAllGlobals();
   });
 
+  it('queues the same primary action for F and X, and a distinct fallback for C', () => {
+    for (const code of ['KeyF', 'KeyX', 'KeyC']) {
+      dispatch(window, 'keydown', { code });
+      dispatch(window, 'keydown', { code, repeat: true });
+      dispatch(window, 'keyup', { code });
+    }
+    expect(input.drainActions()).toEqual([
+      { type: 'interact' }, { type: 'interact' }, { type: 'interactSecondary' },
+    ]);
+  });
+
   it('snapshots the active pointer on G, ignores key repeat, and falls back when idle', () => {
     const key = { code: 'KeyG' };
     dispatch(canvas, 'pointermove', { pointerType: 'mouse', clientX: 260, clientY: 210 });

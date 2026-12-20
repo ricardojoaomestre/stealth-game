@@ -7,7 +7,7 @@ import { throwCoin, updateDistractions } from './distractions.js';
 import { updateGuards } from './guardAI.js';
 import { createLevelManager } from './levelManager.js';
 import { missionEnded, updateMission } from './missionSystem.js';
-import { canReload, fireShot, reload, resolveAim, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
+import { canReload, fireShot, interactContext, reload, resolveAim, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
 import { startSabotage, updateSecurity } from './securitySystem.js';
 import { tutorialPrompt, updateTutorial } from './tutorialSystem.js';
 
@@ -61,7 +61,7 @@ function trainingRun(touch = false) {
     walk(228, 360);
     walk(385, 360, false);
     walk(615, 360);
-    interactDoor(world);
+    interactContext(world, false);
     walk(735, 360);
     walk(765, 350);
   };
@@ -134,14 +134,14 @@ describe('field training', () => {
     walk(765, 391);
     walk(958, 389);
     const ripples = world.ripples.length;
-    expect(startSabotage(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     expect(camera).toMatchObject({ disabled: true, suspicion: 0, sparks: 0 });
     expect(world.ripples).toHaveLength(ripples);
     wait(1);
     expect(stage()).toBe('cameraExit');
     walk(997, 360);
     walk(1050, 360);
-    expect(interactDoor(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     player.suppressed = false;
     walk(1160, 360);
     expect(stage()).toBe('range');
@@ -174,16 +174,16 @@ describe('field training', () => {
     }
     expect(stage()).toBe('rangeExit');
     walk(1442, 360);
-    expect(interactDoor(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     walk(1722, 360);
     expect(stage()).toBe('takedown');
-    expect(tryTakedown(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     wait(40);
     expect(player.keycards.has('YELLOW')).toBe(true);
     expect(gate('door_5').locked).toBe(true);
     walk(1795, 360);
     expect(prompt()).toContain(touch ? 'UNLOCK' : 'press F');
-    expect(interactDoor(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     const { throwLine, bait } = tutorial.tutorial;
     walk(throwLine.x, throwLine.y);
     expect(player.coins).toBe(2);
@@ -194,7 +194,7 @@ describe('field training', () => {
     expect(gate('door_6').locked).toBe(true);
     until(() => stage() === 'finalDoor');
     walk(2250, 381);
-    expect(interactDoor(world)).toBe(true);
+    expect(interactContext(world, false)).toBe(true);
     walk(2335, 365);
     expect(stage()).toBe('extraction');
     walk(2390, 360);
@@ -217,7 +217,7 @@ describe('field training', () => {
       Object.assign(player, { x: guard.x + 38 * Math.cos(guard.angle), y: guard.y });
     }
     until(() => world.mission.phase === 'COMPROMISED');
-    expect(world.mission.failureReason).toBe(source === 'camera' ? 'Spotted by Security Camera' : 'Spotted by Guard');
+    expect(world.mission.failureReason).toBe(source === 'camera' ? 'Caught by Security Camera' : 'Spotted by Guard');
     levels.replay();
     expect(levels.world.tutorial.stage).toBe('walk');
     expect(levels.world.player).toMatchObject({ ...tutorial.playerSpawn, ammo: 0, reserve: 0, coins: 0 });

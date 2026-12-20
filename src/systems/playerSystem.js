@@ -5,12 +5,13 @@ import {
   moveCircle, segmentAabbTime, segmentCircleTime, TAU,
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
-import { dropKeycard, solidObstacles } from './doorSystem.js';
+import { canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor, solidObstacles } from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { flashHit, hitstop, knockBack, shotJuice, sparkImpact, updateRunDust } from './juiceSystem.js';
 import { flipLightSwitch, lightSwitchCandidate, shatterLight } from './lightingSystem.js';
-import { disableCamera } from './securitySystem.js';
+import { missionEnded, objectiveInReach, startObjectiveInteraction } from './missionSystem.js';
+import { disableCamera, sabotageCandidate, startSabotage } from './securitySystem.js';
 import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
@@ -43,11 +44,11 @@ export function resolveAim(world, input, view, aiming = false) {
   }
 
   if (!player.autoLockEnabled) return { angle, target: null };
-  const visible = visibleGuards(world, AIM.range, angle).filter(guard => guard.shootable !== false);
+  const visible = visibleGuards(world, AIM.range).filter(guard => guard.shootable !== false);
   const cameras = (world.security?.cameras ?? [])
     .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
     .filter(({ camera, distance }) => !camera.disabled && camera.shootable !== false && distance <= AIM.range &&
-      playerCanSee(player, camera, walls, player, angle))
+      playerCanSee(player, camera, walls))
     .sort((a, b) => a.distance - b.distance)
     .map(({ camera }) => camera);
   if (input.kind === 'auto') {
@@ -99,11 +100,12 @@ function movePlayer(player, walls, movement, aiming, dt) {
   player.speed = Math.min(cap, Math.hypot(player.vx, player.vy));
 }
 
-function bodyCandidate(world) {
+function bodyCandidate(world, accepts) {
   const { player } = world;
   const walls = solidObstacles(world);
   let best = null, nearest = BODY_DRAG.reach;
   for (const body of world.bodies ?? []) {
+    if (accepts && !accepts(body)) continue;
     const distance = Math.hypot(player.x - body.x, player.y - body.y);
     if (distance > nearest || !hasLineOfSight(player.x, player.y, body.x, body.y, walls)) continue;
     best = body;
@@ -112,15 +114,20 @@ function bodyCandidate(world) {
   return best;
 }
 
-export function environmentalAction(world) {
+function bodyAction(world) {
   const { player } = world;
-  if (player.lunge) return null;
   if (player.draggedBody) return { kind: 'DROP', target: player.draggedBody };
   const body = bodyCandidate(world);
-  const control = lightSwitchCandidate(world);
-  if (control && (!body || Math.hypot(control.x - player.x, control.y - player.y) <
-      Math.hypot(body.x - player.x, body.y - player.y))) return { kind: 'SWITCH LIGHT', target: control };
   return body ? { kind: 'DRAG', target: body } : null;
+}
+
+function lightAction(world) {
+  const control = lightSwitchCandidate(world);
+  return control ? { kind: 'SWITCH LIGHT', target: control } : null;
+}
+
+export function environmentalAction(world) {
+  return world.player.lunge ? null : lightAction(world) ?? bodyAction(world);
 }
 
 export function dropBody({ player }) {
@@ -128,8 +135,14 @@ export function dropBody({ player }) {
 }
 
 export function interactEnvironment(world, expectedKind) {
-  const action = environmentalAction(world);
+  if (world.player.lunge) return false;
+  const action = expectedKind === 'SWITCH LIGHT' ? lightAction(world) :
+    expectedKind ? bodyAction(world) : environmentalAction(world);
   if (!action || (expectedKind && action.kind !== expectedKind)) return false;
+  return performEnvironmentAction(world, action);
+}
+
+function performEnvironmentAction(world, action) {
   if (action.kind === 'SWITCH LIGHT') return flipLightSwitch(world, action.target);
   const { player } = world;
   if (action.kind === 'DROP') {
@@ -167,14 +180,14 @@ function updateDraggedBody(world, walls, dt, previousX, previousY) {
   if (Math.hypot(body.x - player.x, body.y - player.y) > BODY_DRAG.maxSeparation) dropBody(world);
 }
 
-function cqcOpportunity(world) {
+function cqcOpportunity(world, accepts) {
   const { player, guards } = world;
   const walls = solidObstacles(world);
   if (player.lunge) return null;
   let best = null;
   let reach = CQC.reach;
   for (const guard of guards) {
-    if (!canTakedown(guard)) continue;
+    if (!canTakedown(guard) || (accepts && !accepts(guard))) continue;
     const dx = player.x - guard.x;
     const dy = player.y - guard.y;
     const distance = Math.hypot(dx, dy);
@@ -198,6 +211,10 @@ export function updateCqcCandidate(world) {
 export function tryTakedown(world) {
   const opportunity = cqcOpportunity(world);
   if (!opportunity) return false;
+  return startTakedown(world, opportunity);
+}
+
+function startTakedown(world, opportunity) {
   dropBody(world);
   const { player } = world;
   player.lunge = { ...opportunity, startX: player.x, startY: player.y, elapsed: 0 };
@@ -206,6 +223,61 @@ export function tryTakedown(world) {
   world.aimTarget = null;
   emitSound(world, opportunity.guard.x, opportunity.guard.y, SOUND.scuffle, 'scuffle');
   return true;
+}
+
+// Find the next-nearest target only when a caller asks for it. Most frames
+// query no more than two actions, including overlaps within a priority tier.
+function* nearestActions(find, describe, subject = value => value) {
+  let used;
+  const accepts = candidate => !used?.has(candidate);
+  for (let target; (target = find(accepts));) {
+    yield describe(target);
+    (used ??= new Set()).add(subject(target));
+  }
+}
+
+// Yield in tactical order so the HUD and every input share one decision.
+export function* contextualActions(world, moving = false) {
+  if (world.player.lunge || missionEnded(world.mission)) return;
+  yield* nearestActions(accepts => cqcOpportunity(world, accepts),
+    target => ({ kind: 'takedown', label: 'TAKEDOWN', target }), opportunity => opportunity.guard);
+  yield* nearestActions(accepts => sabotageCandidate(world, accepts),
+    target => ({ kind: 'panel', label: target.linkedCameraId ? 'DISABLE CAM' : 'SABOTAGE', target }));
+  if (!moving) yield* nearestActions(accepts => objectiveInReach(world, 'SABOTAGE', accepts),
+    target => ({ kind: 'objective', label: 'HACK', target }));
+  yield* nearestActions(accepts => doorCandidate(world, door => accepts(door) && canOperateDoor(world, door)),
+    target => ({ kind: 'door', label: doorAction(world, target), target }));
+  if (!moving) yield* nearestActions(accepts => objectiveInReach(world, 'INTEL', accepts),
+    target => ({ kind: 'objective', label: 'COLLECT', target }));
+  yield* nearestActions(accepts => lightSwitchCandidate(world, accepts),
+    target => ({ kind: 'SWITCH LIGHT', label: 'LIGHT', description: 'SWITCH LIGHT', target }));
+  if (world.player.draggedBody) {
+    yield { kind: 'DROP', label: 'DROP', description: 'DROP BODY', target: world.player.draggedBody };
+  } else {
+    yield* nearestActions(accepts => bodyCandidate(world, accepts),
+      target => ({ kind: 'DRAG', label: 'DRAG', description: 'DRAG BODY', target }));
+  }
+  // Keep door feedback available without masking an action that can work.
+  yield* nearestActions(accepts => doorCandidate(world, door => accepts(door) && !canOperateDoor(world, door)), door => {
+    const label = doorAction(world, door);
+    const description = label !== 'LOCKED' ? undefined :
+      door.keyColor ? `LOCKED (${door.keyColor} KEY)` : 'LOCKED · ACCESS REQUIRED';
+    return { kind: 'door', label, target: door, description };
+  });
+}
+
+export function interactContext(world, moving, secondary = false) {
+  const actions = contextualActions(world, moving);
+  let action = actions.next().value;
+  if (secondary) action = actions.next().value;
+  if (!action) return false;
+  switch (action.kind) {
+    case 'takedown': return startTakedown(world, action.target);
+    case 'panel': return startSabotage(world, action.target);
+    case 'door': return interactDoor(world, action.target);
+    case 'objective': return startObjectiveInteraction(world, moving, action.target.type, action.target);
+    default: return performEnvironmentAction(world, action);
+  }
 }
 
 function updateLunge(world, dt) {

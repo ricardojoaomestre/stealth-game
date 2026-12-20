@@ -78,15 +78,15 @@ Inject randomness in tests: `fireShot(world, angle, random = Math.random)`.
 
 ## HUD and HTML
 
-`createHud` resolves IDs once via `byId`. Action buttons follow `btn-${name}` and `key-${name}` for `fire`, `peek`, `coin`, `reload`, `takedown`, `sabotage`, `hack`, `open`, `environment`. Also required: `#light-status`, `#environment-label`.
+`createHud` resolves IDs once via `byId`. Action buttons follow `btn-${name}` and `key-${name}` for `fire`, `peek`, `coin`, `reload`, and `interact`. The latter also has a `key-interact-secondary` keyboard-only hint.
 
 Touch buttons:
 
-- `bindTap` for fire/coin/reload/takedown/hack/environment (secondary finger may not generate click)
-- `bindOpen` for door OPEN (pointerdown + touchstart debounce)
+- `bindTap` for fire/coin/reload (secondary finger may not generate click)
+- `bindInteract` activates the primary contextual action on touch press (pointerdown + touchstart debounce)
 - Action `pointerdown`/`touchstart` must `stopPropagation` so the canvas does not start a stick
 
-FIRE stays enabled at 0 ammo until cooldown so dry-fire can play. OPEN stays enabled on a locked door so the buzz can play.
+FIRE stays enabled at 0 ammo until cooldown so dry-fire can play. LOCKED is a contextual fallback so the buzz can play without hiding a usable action.
 
 ## Testing
 

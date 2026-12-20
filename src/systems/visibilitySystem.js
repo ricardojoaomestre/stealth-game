@@ -1,9 +1,9 @@
 import { VISIBILITY } from '../config.js';
-import { angleDiff, clamp, hasLineOfSight, segmentAabbTime, TAU } from '../core/math.js';
+import { clamp, hasLineOfSight, segmentAabbTime, TAU } from '../core/math.js';
 
 const PERIMETER_RAYS = 180;
 const CORNER_EPSILON = 1e-5;
-const { forwardRange, halfArc, peripheralRadius } = VISIBILITY;
+const { clearRadius, fogRadius } = VISIBILITY;
 
 export function cornerPeek(player, walls) {
   const { x, y } = player;
@@ -56,37 +56,37 @@ export function drawPeekSightline(ctx, player, origin) {
   ctx.restore();
 }
 
-const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const withinCone = (origin, angle, point) =>
-  distance(origin, point) <= forwardRange &&
-  Math.abs(angleDiff(angle, Math.atan2(point.y - origin.y, point.x - origin.x))) <= halfArc + 1e-9;
 const clear = (origin, point, walls) => hasLineOfSight(origin.x, origin.y, point.x, point.y, walls);
+const hasPeek = (player, origin, walls) =>
+  (player.x !== origin.x || player.y !== origin.y) && clear(player, origin, walls);
 
-export function playerCanSee(player, point, walls, origin = player, angle = player.angle ?? 0) {
-  return (distance(player, point) <= peripheralRadius && clear(player, point, walls)) ||
-    (withinCone(origin, angle, point) && clear(origin, point, walls));
+function inSight(player, point, walls, peek) {
+  return (point.x - player.x) ** 2 + (point.y - player.y) ** 2 <= fogRadius ** 2 &&
+    (clear(player, point, walls) || (peek != null && clear(peek, point, walls)));
 }
 
-function cast({ x, y }, walls, range, start, arc) {
-  const fullCircle = arc === TAU;
-  const count = Math.ceil(PERIMETER_RAYS * arc / TAU);
+export function playerCanSee(player, point, walls, origin = player) {
+  return inSight(player, point, walls, hasPeek(player, origin, walls) ? origin : null);
+}
+
+// Shared by the player's sight and environmental light pools.
+export function radialVisibility({ x, y }, walls, range, center = { x, y }) {
+  const step = TAU / PERIMETER_RAYS;
   // Extend the baseline rays so their chords reach the full requested range.
   // Corner rays split those chords at the occluder edges.
-  const rayLength = range / Math.cos(arc / count / 2) + 1e-3;
-  const rayLengthSq = rayLength * rayLength;
+  const radius = range / Math.cos(step / 2) + 1e-3;
   const nearby = walls.filter(wall => {
-    const dx = x - clamp(x, wall.x, wall.x + wall.w);
-    const dy = y - clamp(y, wall.y, wall.y + wall.h);
-    return dx * dx + dy * dy <= rayLengthSq;
+    const dx = center.x - clamp(center.x, wall.x, wall.x + wall.w);
+    const dy = center.y - clamp(center.y, wall.y, wall.y + wall.h);
+    return dx * dx + dy * dy <= radius * radius;
   });
-  const angles = Array.from({ length: count + Number(!fullCircle) }, (_, i) => arc * i / count);
+  const angles = Array.from({ length: PERIMETER_RAYS }, (_, i) => step * i);
   function addCorners(left, top, right, bottom) {
     for (const cx of [left, right]) {
       for (const cy of [top, bottom]) {
         const corner = Math.atan2(cy - y, cx - x);
         for (const offset of [-CORNER_EPSILON, 0, CORNER_EPSILON]) {
-          const angle = ((corner + offset - start) % TAU + TAU) % TAU;
-          if (angle < arc) angles.push(angle);
+          angles.push((corner + offset + TAU) % TAU);
         }
       }
     }
@@ -103,12 +103,16 @@ function cast({ x, y }, walls, range, start, arc) {
     }
   }
   angles.sort((a, b) => a - b);
-  const polygon = fullCircle ? [] : [{ x, y }];
+  const polygon = [];
+  const cx = center.x - x, cy = center.y - y;
+  const circle = radius * radius - cx * cx - cy * cy;
   for (let i = 0; i < angles.length; i++) {
     if (i > 0 && angles[i] === angles[i - 1]) continue;
-    const angle = start + angles[i];
-    const dx = rayLength * Math.cos(angle);
-    const dy = rayLength * Math.sin(angle);
+    const ux = Math.cos(angles[i]), uy = Math.sin(angles[i]);
+    // A lean changes where the rays start, not the player-centered range.
+    const dot = ux * cx + uy * cy;
+    const length = cx || cy ? dot + Math.sqrt(dot * dot + circle) : radius;
+    const dx = length * ux, dy = length * uy;
     let hit = 1;
     for (const wall of nearby) hit = Math.min(hit, segmentAabbTime(x, y, x + dx, y + dy, wall));
     polygon.push({ x: x + dx * hit, y: y + dy * hit });
@@ -116,22 +120,31 @@ function cast({ x, y }, walls, range, start, arc) {
   return polygon;
 }
 
-// Shared by the player's peripheral sight and environmental light pools.
-export const radialVisibility = (origin, walls, range) => cast(origin, walls, range, 0, TAU);
-
 export function createVisibility(player, walls, origin = player) {
-  const angle = player.angle ?? 0;
+  const center = { x: player.x, y: player.y };
+  const peek = hasPeek(center, origin, walls) ? origin : null;
   return {
-    forward: cast(origin, walls, forwardRange, angle - halfArc, 2 * halfArc),
-    peripheral: radialVisibility(player, walls, peripheralRadius),
-    // Clip lighting and sprites to the sight shape, but test sprite centers exactly.
-    contains: point => playerCanSee(player, point, walls, origin, angle),
+    radial: radialVisibility(center, walls, fogRadius),
+    peek: peek ? radialVisibility(peek, walls, fogRadius, center) : [],
+    // Clip floor lighting to the polygon, but test entity centers exactly.
+    contains: point => inSight(center, point, walls, peek),
   };
+}
+
+// Approximate smoothstep with stops so both renderers share the same soft rim.
+export function sightGradient(ctx, { x, y }, color) {
+  const gradient = ctx.createRadialGradient(x, y, clearRadius, x, y, fogRadius);
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    gradient.addColorStop(t, color(t * t * (3 - 2 * t)));
+  }
+  return gradient;
 }
 
 export function visibilityPath(...polygons) {
   const path = new Path2D();
   for (const polygon of polygons) {
+    if (!polygon.length) continue;
     path.moveTo(polygon[0].x, polygon[0].y);
     for (let i = 1; i < polygon.length; i++) path.lineTo(polygon[i].x, polygon[i].y);
     path.closePath();

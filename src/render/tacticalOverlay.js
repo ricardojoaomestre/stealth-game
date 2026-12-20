@@ -89,16 +89,18 @@ function drawObjectives(ctx, world, contains, reducedMotion) {
 
 function drawGuardStatus(ctx, guard, stunned) {
   const alert = guard.state === 'ALERT', suspicious = guard.state === 'SUSPICIOUS';
-  if (stunned || (!alert && !suspicious)) return;
+  if (stunned || (!alert && guard.suspicion <= 0)) return;
   const { x, y } = guard;
   ctx.fillStyle = alert ? '#f87171' : '#fde047';
-  ctx.strokeStyle = '#18181b';
-  ctx.font = '800 15px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.lineWidth = 3;
-  ctx.strokeText(alert ? '!' : '?', x, y - GUARD.radius - 6);
-  ctx.fillText(alert ? '!' : '?', x, y - GUARD.radius - 6);
-  if (suspicious) ctx.fillRect(x - 8, y - GUARD.radius - 2, 16 * guard.suspicion, 2);
+  if (alert || suspicious) {
+    ctx.strokeStyle = '#18181b';
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeText(alert ? '!' : '?', x, y - GUARD.radius - 6);
+    ctx.fillText(alert ? '!' : '?', x, y - GUARD.radius - 6);
+  }
+  if (!alert) ctx.fillRect(x - 8, y - GUARD.radius - 2, 16 * guard.suspicion, 2);
 }
 
 function drawLock(ctx, target, player) {
@@ -156,7 +158,8 @@ export function createTacticalOverlay(document, mobile) {
       const stunned = guard.stun > 0 || player.lunge?.guard === guard;
       if (!stunned) {
         const [fill, outline] = guardVision[guard.state] ?? guardVision.PATROL;
-        drawVisionCone(ctx, guard, walls, guardDetectionRange(guard, player), guardVisionHalfArc(world, guard), fill, outline);
+        drawVisionCone(ctx, guard, walls, guardDetectionRange(guard, player),
+          guardVisionHalfArc(world, guard, player), fill, outline);
       }
       if (canTakedown(guard) && player.lunge?.guard !== guard) {
         drawVisionCone(ctx, { ...guard, angle: guard.angle + Math.PI }, walls, CQC.reach, CQC.halfArc,

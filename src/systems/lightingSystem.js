@@ -1,9 +1,9 @@
-import { GUARD, LIGHTING, VISIBILITY } from '../config.js';
+import { GUARD, LIGHTING } from '../config.js';
 import { hasLineOfSight } from '../core/math.js';
 import { emitSound } from './acoustics.js';
 import { solidObstacles } from './doorSystem.js';
 import { addSuspicion, isGuardActive, setGuardTarget } from './guardAwareness.js';
-import { radialVisibility, visibilityPath } from './visibilitySystem.js';
+import { radialVisibility, sightGradient, visibilityPath } from './visibilitySystem.js';
 
 export function createLighting(lights, lightSwitches = []) {
   return {
@@ -23,6 +23,10 @@ function litBy(point, lights, walls) {
   return lights.some(light => light.isOn && inPool(point, light, walls));
 }
 
+export function shareActiveLightPool(lights, a, b, walls) {
+  return lights?.some(light => light.isOn && inPool(a, light, walls) && inPool(b, light, walls)) ?? false;
+}
+
 export function updateConcealment(world, walls = solidObstacles(world)) {
   // Maps predating environmental lighting retain their original visibility.
   const inShadow = point => world.lights !== undefined && !litBy(point, world.lights, walls);
@@ -40,12 +44,13 @@ export function linkedLights(world, control) {
     (light.switchId === control.id || control.targetLightIds?.includes(light.id)));
 }
 
-export function lightSwitchCandidate(world) {
+export function lightSwitchCandidate(world, accepts) {
   const { player } = world;
   if (player.lunge || !world.lightSwitches?.length) return null;
   const walls = solidObstacles(world);
   let best = null, nearest = LIGHTING.switchReach;
   for (const control of world.lightSwitches) {
+    if (accepts && !accepts(control)) continue;
     const distance = Math.hypot(player.x - control.x, player.y - control.y);
     if (distance > nearest || !clear(player, control, walls) || !linkedLights(world, control).length) continue;
     best = control;
@@ -150,7 +155,7 @@ export function createLightmap(document) {
     if (canvas.height !== height) canvas.height = height;
   }
 
-  function draw(scene, lights, walls, { sight, forward, player }, view, { width, height }) {
+  function draw(scene, lights, walls, { sight, player }, view, { width, height }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = ambient;
@@ -182,25 +187,14 @@ export function createLightmap(document) {
       ctx.fill(path);
     }
 
-    // Soften the peripheral range limit, not the wall edges. The existing
-    // sight clip intersected with (viewport minus forward cone) leaves only
-    // peripheral sight. Blend that rim back into the original ambient layer.
-    const outsideForward = visibilityPath(forward);
-    outsideForward.rect(x, y, w, h);
-    ctx.clip(outsideForward, 'evenodd');
-    const { peripheralRadius: range } = VISIBILITY;
-    const feather = (rgb, opacity) => {
-      const gradient = ctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, range);
-      gradient.addColorStop(0.7, `rgba(${rgb}, 0)`);
-      gradient.addColorStop(0.86, `rgba(${rgb}, ${opacity * 0.46})`);
-      gradient.addColorStop(1, `rgba(${rgb}, ${opacity})`);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(player.x - range - 1, player.y - range - 1, 2 * range + 2, 2 * range + 2);
-    };
+    // Blend the distance rim (including lit pools) back into ambient fog.
+    // The sight clip keeps wall and door edges sharp at every distance.
     ctx.globalCompositeOperation = 'destination-out';
-    feather('0, 0, 0', 1);
+    ctx.fillStyle = sightGradient(ctx, player, fade => `rgba(0, 0, 0, ${fade})`);
+    ctx.fillRect(x, y, w, h);
     ctx.globalCompositeOperation = 'lighter';
-    feather('6, 8, 14', 0.92);
+    ctx.fillStyle = sightGradient(ctx, player, fade => `rgba(6, 8, 14, ${0.92 * fade})`);
+    ctx.fillRect(x, y, w, h);
     ctx.restore();
 
     scene.drawImage(canvas, x, y, w, h);

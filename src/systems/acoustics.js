@@ -45,17 +45,22 @@ export function emitSound(world, x, y, maxRadius, kind) {
 
 export const isFootstepLoud = player => !player.lunge && !player.draggedBody && player.speed > SOUND.stepThreshold;
 
+export function footstepRadius(player) {
+  if (!isFootstepLoud(player)) return 0;
+  const loudness = clamp((player.speed - SOUND.stepThreshold) / (MOVEMENT.maxRunSpeed - SOUND.stepThreshold), 0, 1);
+  return SOUND.stepMin + (SOUND.stepMax - SOUND.stepMin) * loudness;
+}
+
 export function updateFootsteps(world, dt) {
   const { player } = world;
-  if (!isFootstepLoud(player)) {
+  const radius = footstepRadius(player);
+  if (!radius) {
     player.stepTimer = 0;
     return;
   }
   player.stepTimer -= dt * player.speed / SOUND.stepReferenceSpeed;
   if (player.stepTimer > 0) return;
   player.stepTimer += SOUND.stepInterval;
-  const loudness = clamp((player.speed - SOUND.stepThreshold) / (MOVEMENT.maxRunSpeed - SOUND.stepThreshold), 0, 1);
-  const radius = SOUND.stepMin + (SOUND.stepMax - SOUND.stepMin) * loudness;
   emitSound(world, player.x, player.y, radius, 'step');
   world.audio?.playFootstep(true);
 }

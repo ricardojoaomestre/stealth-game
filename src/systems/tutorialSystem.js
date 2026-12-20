@@ -1,6 +1,7 @@
 import { hasLineOfSight, TAU } from '../core/math.js';
 import { isFootstepLoud } from './acoustics.js';
 import { doorCenter, solidObstacles } from './doorSystem.js';
+import { compromiseMission, missionEnded } from './missionSystem.js';
 import { playerCanSee } from './visibilitySystem.js';
 
 const LESSONS = ['Movement', 'Doors', 'Peek & camera', 'Shooting range', 'Takedown & keycard', 'Coin distraction'];
@@ -16,12 +17,11 @@ export function createTutorial(course) {
 
 export function updateTutorial(world, { peeking, origin, movement, distance }) {
   const { tutorial, player } = world;
-  if (!tutorial) return;
+  if (!tutorial || missionEnded(world.mission)) return;
   const { course, stage } = tutorial;
   const camera = world.security.cameras.find(camera => camera.id === 'cam_tut');
   if (world.mission.metrics.detections) {
-    world.mission.phase = 'COMPROMISED';
-    world.mission.failureReason = camera.latched ? 'Spotted by Security Camera' : 'Spotted by Guard';
+    compromiseMission(world.mission, world.mission.firstDetectionCause);
     return;
   }
 

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { GUARD, SOUND, WEAPON } from '../config.js';
+import { CQC, GUARD, GUARD_FOOTSTEP, SOUND, WEAPON } from '../config.js';
 import { angleDiff, circleAabb, TAU } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
 import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
 import { updateGuards } from './guardAI.js';
+import { updateCqcCandidate } from './playerSystem.js';
 
 const hiddenPlayer = () => makePlayer({ x: -1000 });
 
@@ -67,6 +68,52 @@ describe('guard patrols', () => {
   });
 });
 
+describe('guard footstep echoes', () => {
+  const seam = { x: 65, y: -70, w: 12, h: 140 };
+  const patrol = (overrides = {}) => makeGuard({
+    x: 120, angle: Math.PI / 2, waypoints: [{ x: 120, y: 180 }], ...overrides,
+  });
+
+  it('emits periodic visual-only footsteps toward the listener at a wall seam', () => {
+    const guard = patrol();
+    const world = makeWorld({ walls: [seam], guards: [guard] });
+    updateGuards(world, STEP);
+    const [first] = world.guardFootsteps;
+    expect(first).toMatchObject({ guard, age: 0 });
+    expect(first.x).toBeCloseTo(61);
+    expect(Math.abs(first.heading)).toBeCloseTo(Math.PI, 2);
+    expect(world.ripples).toHaveLength(0);
+    expect(guard.suspicion).toBe(0);
+    const emissions = new Set([first]);
+    for (let i = 0; i < 165; i++) {
+      updateGuards(world, STEP);
+      world.guardFootsteps.forEach(echo => emissions.add(echo));
+    }
+    expect(emissions.size).toBeGreaterThan(1);
+    expect(world.guardFootsteps).not.toContain(first);
+  });
+
+  it('echoes through a closed door but not an open door, including behind the player', () => {
+    const door = { ...seam, isOpen: false, manualOnly: true };
+    const world = makeWorld({ doors: [door], guards: [patrol()], player: makePlayer({ angle: Math.PI }) });
+    updateGuards(world, STEP);
+    expect(world.guardFootsteps).toHaveLength(1);
+    door.isOpen = true;
+    for (let elapsed = 0; elapsed <= GUARD_FOOTSTEP.lifetime; elapsed += STEP) updateGuards(world, STEP);
+    expect(world.guardFootsteps).toHaveLength(0);
+  });
+
+  it.each([
+    ['stationary', patrol({ waypoints: [] })],
+    ['stunned', patrol({ stun: 1 })],
+    ['out of range', patrol({ x: 231, waypoints: [{ x: 231, y: 180 }] })],
+  ])('does not echo for a %s guard', (_, guard) => {
+    const world = makeWorld({ walls: [seam], guards: [guard] });
+    updateGuards(world, STEP);
+    expect(world.guardFootsteps ?? []).toHaveLength(0);
+  });
+});
+
 describe('body discovery', () => {
   it.each([
     ['beyond 240px', { x: 241, y: 0 }, []],
@@ -121,22 +168,22 @@ describe('graduated detection', () => {
   it('fills across thresholds with close exposure and slower exposure near the range limit', () => {
     const guard = makeGuard();
     const world = makeWorld({ player: makePlayer({ x: 32 }), guards: [guard] });
-    steps(world, 0.1);
+    steps(world, 0.05);
     expect(guard.suspicion).toBeCloseTo(0.1 / GUARD.closeDetectionTime);
     expect(guard.state).toBe('PATROL');
-    steps(world, 0.1);
+    steps(world, 0.05);
     expect(guard.state).toBe('SUSPICIOUS');
-    steps(world, 0.35);
+    steps(world, 0.175);
     expect(guard).toMatchObject({ state: 'ALERT', suspicion: 1 });
 
     const distant = makeGuard();
     const other = makeWorld({ player: makePlayer({ x: GUARD.visionRange }), guards: [distant] });
-    steps(other, 0.3);
+    steps(other, 0.15);
     expect(distant.suspicion).toBeCloseTo(0.3 / GUARD.edgeDetectionTime);
     expect(distant.state).toBe('PATROL');
-    steps(other, 0.75);
+    steps(other, 0.375);
     expect(distant.state).toBe('SUSPICIOUS');
-    steps(other, 0.17);
+    steps(other, 0.1);
     expect(distant.state).toBe('ALERT');
   });
 
@@ -204,21 +251,22 @@ describe('graduated detection', () => {
     },
   );
 
-  it.each(['SUSPICIOUS', 'ALERT'])('instantly tracks the player directly behind a %s guard at 55px', state => {
+  it.each(['SUSPICIOUS', 'ALERT'])('turns a responding %s guard to nearby rear contact without snapping', state => {
     const guard = makeGuard({ state, suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
     const world = makeWorld({ player: makePlayer({ x: -55 }), guards: [guard] });
     updateGuards(world, STEP);
     expect(guard).toMatchObject({
-      state: 'ALERT', seesPlayer: true, target: { x: -55, y: 0, kind: 'player' },
+      state, seesPlayer: true, target: { x: -55, y: 0, kind: 'player' },
     });
-    expect(angleDiff(guard.angle, Math.PI)).toBeCloseTo(0);
+    expect(Math.abs(angleDiff(guard.angle, Math.PI))).toBeGreaterThan(0);
+    expect(Math.abs(angleDiff(guard.angle, Math.PI))).toBeLessThan(Math.PI);
   });
 
   it.each([
     ['PATROL', -55, []],
     ['SUSPICIOUS', -56, []],
     ['ALERT', -55, [{ x: -32, y: -40, w: 8, h: 80 }]],
-  ])('does not use proximity instinct for %s at x=%s if the state, distance, or wall rules it out', (state, x, walls) => {
+  ])('does not track rear contact for %s at x=%s if state, distance, or occlusion rules it out', (state, x, walls) => {
     const guard = makeGuard({ state, suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
     const world = makeWorld({ player: makePlayer({ x }), guards: [guard], walls });
     updateGuards(world, STEP);
@@ -227,10 +275,10 @@ describe('graduated detection', () => {
   });
 
   it('shouts once on entering ALERT and draws allies within 220px to the source', () => {
-    const guard = makeGuard({ state: 'SUSPICIOUS', suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
+    const guard = makeGuard({ state: 'SUSPICIOUS', suspicion: 0.99, target: { x: 0, y: 0, kind: 'body' } });
     const ally = makeGuard({ x: 220 });
     const distant = makeGuard({ x: 221 });
-    const world = makeWorld({ player: makePlayer({ x: -55 }), guards: [ally, guard, distant] });
+    const world = makeWorld({ player: makePlayer({ x: 32 }), guards: [ally, guard, distant] });
     updateGuards(world, STEP);
     expect(world.ripples).toMatchObject([{ x: 0, y: 0, maxRadius: 220 }]);
     expect(ally).toMatchObject({ state: 'SUSPICIOUS', target: { x: 0, y: 0, kind: 'shout' } });
@@ -238,5 +286,74 @@ describe('graduated detection', () => {
     steps(world, 0.1);
     expect(world.ripples).toHaveLength(1);
     expect(ally.x).toBeLessThan(220);
+  });
+});
+
+describe('guard peripheral vision', () => {
+  const lamp = (x, y, radius, isOn = true) => ({ x, y, radius, isOn });
+
+  it.each([
+    [95, [], true, 1.6],
+    [96, [], false, 0],
+    [125, [lamp(0, 60, 67)], true, 3.2],
+    [126, [lamp(0, 60, 67)], false, 0],
+    [110, [lamp(0, 55, 60, false)], false, 0],
+    [110, [lamp(0, 110, 30)], false, 0],
+    [110, [lamp(0, 110, 30), lamp(0, 0, 30)], false, 0],
+  ])('samples a stationary flank at %spx with lamps %j', (y, lights, seen, rate) => {
+    const guard = makeGuard();
+    const world = makeWorld({ player: makePlayer({ y }), guards: [guard], lights });
+    updateGuards(world, STEP);
+    expect(guard.seesPlayer).toBe(seen);
+    expect(guard.suspicion).toBeCloseTo(rate * STEP, 8);
+    if (seen) expect(guard.angle).toBeGreaterThan(0.1);
+  });
+
+  it('lets a closed door block flank detection and an open door restore it immediately', () => {
+    const guard = makeGuard({ sweepArc: 0 });
+    const door = { x: -40, y: 35, w: 80, h: 12, isOpen: false, manualOnly: true };
+    const world = makeWorld({
+      player: makePlayer({ y: 110 }), guards: [guard], doors: [door], lights: [lamp(0, 70, 120)],
+    });
+    updateGuards(world, STEP);
+    expect(guard).toMatchObject({ suspicion: 0, seesPlayer: false });
+    door.isOpen = true;
+    updateGuards(world, STEP);
+    expect(guard.seesPlayer).toBe(true);
+    expect(guard.suspicion).toBeCloseTo(3.2 * STEP, 8);
+  });
+
+  it('does not boost flank range if a wall shadows only the guard', () => {
+    const guard = makeGuard();
+    const player = makePlayer({ y: 110 });
+    const walls = [{ x: 20, y: 0, w: 10, h: 40 }];
+    updateGuards(makeWorld({ guards: [guard], player, walls, lights: [lamp(50, 55, 100)] }), STEP);
+    expect(player.isInShadow).toBe(false);
+    expect(guard).toMatchObject({ suspicion: 0, seesPlayer: false });
+  });
+
+  it.each([[54, 88, false, true], [56, 88, true, false], [0, 175, true, false]])(
+    'samples a rear approach offset %s° at %spx/s and keeps the CQC wedge in sync',
+    (offset, speed, seen, takedown) => {
+      const bearing = Math.PI - offset * Math.PI / 180;
+      const guard = makeGuard({ sweepArc: 0 });
+      const player = makePlayer({ x: 51.99 * Math.cos(bearing), y: 51.99 * Math.sin(bearing), speed });
+      const world = makeWorld({ player, guards: [guard], lights: [lamp(0, 0, 100)] });
+      updateGuards(world, STEP);
+      updateCqcCandidate(world);
+      expect(CQC.reach).toBe(52);
+      expect(guard.seesPlayer).toBe(seen);
+      expect(world.cqcCandidate).toBe(takedown ? guard : null);
+    },
+  );
+
+  it('catches a player outside the authored cone only while lit, without proximity assistance', () => {
+    const bearing = 0.54;
+    const player = makePlayer({ x: 150 * Math.cos(bearing), y: 150 * Math.sin(bearing) });
+    for (const lit of [false, true]) {
+      const guard = makeGuard({ visionHalfAngle: 0.45 });
+      updateGuards(makeWorld({ guards: [guard], player, lights: [lamp(player.x, player.y, 25, lit)] }), STEP);
+      expect(guard.seesPlayer).toBe(lit);
+    }
   });
 });

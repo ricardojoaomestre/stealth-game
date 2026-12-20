@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDoors, interactDoor } from '../systems/doorSystem.js';
+import { createDoors } from '../systems/doorSystem.js';
 import { createLighting, updateConcealment } from '../systems/lightingSystem.js';
 import { createMission } from '../systems/missionSystem.js';
-import { interactEnvironment } from '../systems/playerSystem.js';
+import { interactContext } from '../systems/playerSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
@@ -21,6 +21,8 @@ function bindHud(audio) {
           getAttribute: name => attrs.get(name),
           setAttribute: (name, value) => attrs.set(name, value),
           showModal() { this.open = true; },
+          replaceChildren() {},
+          ownerDocument: { createElement: () => ({}) },
           getBoundingClientRect: () => ({ left: 20, right: 80, top: 10, bottom: 60 }),
           setPointerCapture: id => captured.add(id),
           hasPointerCapture: id => captured.has(id),
@@ -102,7 +104,7 @@ describe('HUD state', () => {
     expect(fps.textContent).toBe('4 FPS');
   });
 
-  it('uses the right pill for nearby switches, hauling, and dropping with matching desktop prompts', () => {
+  it('shows doors ahead of switches and body actions with a matching secondary prompt', () => {
     const { root, hud, buttonEvent, enqueue } = bindHud();
     const world = makeWorld({
       mission: createMission([], { x: 500, y: 0 }),
@@ -117,31 +119,30 @@ describe('HUD state', () => {
     };
     update();
     expect(el('light-status').textContent).toBe('LIT');
-    expect(el('btn-environment')).toMatchObject({ textContent: 'SWITCH LIGHT', disabled: false, hidden: false });
-    expect(el('environment-label').textContent).toBe('SWITCH LIGHT');
-    expect(el('open-key').textContent).toBe('C');
-    const touch = { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX: 50, clientY: 35 };
-    buttonEvent('environment', 'pointerdown', touch);
-    buttonEvent('environment', 'pointerup', touch);
-    buttonEvent('environment', 'click', { pointerType: 'touch', detail: 1 });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith('lightSwitch');
-    interactEnvironment(world);
+    expect(el('btn-interact')).toMatchObject({ textContent: 'OPEN', disabled: false });
+    expect(el('interact-label').textContent).toBe('OPEN');
+    expect(el('interact-secondary-label').textContent).toBe('SWITCH LIGHT');
+    expect(interactContext(world, false, true)).toBe(true);
+    expect(world.doors[0].isOpen).toBe(false);
+    world.doors.length = 0;
+    world.lightSwitches.length = 0;
     world.bodies = [{ x: 18, y: 0 }];
     update();
     expect(el('light-status').textContent).toBe('HIDDEN');
-    expect(el('btn-environment').textContent).toBe('DRAG');
-    expect(el('environment-label').textContent).toBe('DRAG BODY');
-    buttonEvent('environment', 'click', { detail: 0 });
-    expect(enqueue).toHaveBeenLastCalledWith('dragBody');
-    interactEnvironment(world);
+    expect(el('btn-interact').textContent).toBe('DRAG');
+    expect(el('interact-label').textContent).toBe('DRAG BODY');
+    expect(el('key-interact-secondary').hidden).toBe(true);
+    buttonEvent('interact', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
+    interactContext(world, false);
     world.player.fireCooldown = 1;
     update();
-    expect(el('btn-environment').textContent).toBe('DROP');
-    expect(el('environment-label').textContent).toBe('DROP BODY');
+    expect(el('btn-interact').textContent).toBe('DROP');
+    expect(el('interact-label').textContent).toBe('DROP BODY');
     expect(el('btn-peek').disabled).toBe(false);
     expect(el('btn-fire').disabled).toBe(false);
-    buttonEvent('environment', 'click', { detail: 0 });
-    expect(enqueue).toHaveBeenLastCalledWith('dropBody');
+    expect(interactContext(world, false)).toBe(true);
+    expect(world.player.draggedBody).toBeNull();
   });
 
   it('reflects the saved SFX state and toggles it directly from the controls drawer', () => {
@@ -166,13 +167,13 @@ describe('HUD state', () => {
     });
     const el = id => root.querySelector(`#${id}`);
     hud.update(world, { touch: true }, levels);
-    expect(el('btn-sabotage')).toMatchObject({ textContent: 'DISABLE CAM', hidden: false, disabled: false });
-    expect(el('sabotage-label').textContent).toBe('Disable camera');
-    buttonEvent('sabotage', 'pointerdown', { pointerType: 'touch', button: 0 });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith('sabotage');
+    expect(el('btn-interact')).toMatchObject({ textContent: 'DISABLE CAM', disabled: false });
+    expect(el('interact-label').textContent).toBe('DISABLE CAM');
+    buttonEvent('interact', 'pointerdown', { pointerType: 'touch', button: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
     world.player.x = -1;
     hud.update(world, { touch: true }, levels);
-    expect(el('btn-sabotage')).toMatchObject({ hidden: true, disabled: true });
+    expect(el('btn-interact')).toMatchObject({ textContent: 'ACT', disabled: true });
   });
 
   it('distinguishes locked, unlockable, and open doors, and shows collected cards', () => {
@@ -180,21 +181,25 @@ describe('HUD state', () => {
     const el = id => root.querySelector(`#${id}`);
     const doors = createDoors([{ id: 'archive', x: 32, y: -50, w: 12, h: 100,
       hinge: 'top', keyColor: 'YELLOW', locked: true }]);
-    const world = makeWorld({ doors, mission: createMission([terminal], { x: 200, y: 0 }) });
+    const world = makeWorld({ doors, mission: createMission([], { x: 200, y: 0 }) });
     hud.update(world, {}, levels);
     expect(el('mission-status').textContent).toBe('LOCKED (YELLOW KEY)');
-    expect(el('btn-open')).toMatchObject({ textContent: 'LOCKED (YELLOW KEY)', disabled: false });
-    buttonEvent('open', 'click', { detail: 0 });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith('open');
+    expect(el('btn-interact')).toMatchObject({ textContent: 'LOCKED', disabled: false });
+    buttonEvent('interact', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
     expect(el('card-yellow').hidden).toBe(true);
-    world.player.keycards = new Set(['YELLOW']);
+    world.player.keycards = new Set(['YELLOW', 'CYAN']);
     hud.update(world, {}, levels);
     expect(el('mission-status').textContent).toBe('UNLOCK [F]');
-    expect(el('btn-open')).toMatchObject({ textContent: 'UNLOCK', disabled: false, hidden: false });
+    expect(el('btn-interact')).toMatchObject({ textContent: 'UNLOCK', disabled: false });
     expect(el('card-yellow').hidden).toBe(false);
+    expect(el('card-cyan').hidden).toBe(false);
+    expect(el('card-red').hidden).toBe(true);
     doors[0].isOpen = true;
     hud.update(world, { touch: true }, levels);
-    expect(el('btn-open').textContent).toBe('CLOSE');
+    expect(el('btn-interact').textContent).toBe('CLOSE');
+    hud.showLevel({ ...levels, world: makeWorld(), options: () => [] }, false);
+    for (const color of ['yellow', 'red', 'cyan']) expect(el(`card-${color}`).hidden).toBe(true);
   });
 
   it('allows dry-fire feedback from the FIRE pill only when the cooldown permits', () => {
@@ -214,10 +219,10 @@ describe('HUD state', () => {
   it('unlocks and closes on press without rewriting the button on unchanged frames', () => {
     const { root, hud, buttonEvent, enqueue } = bindHud();
     const doors = createDoors([{ x: 54, y: -50, w: 12, h: 100, keyColor: 'YELLOW', locked: true }]);
-    const world = makeWorld({ doors, mission: createMission([terminal], { x: 200, y: 0 }) });
+    const world = makeWorld({ doors, mission: createMission([], { x: 200, y: 0 }) });
     world.player.keycards = new Set(['YELLOW']);
-    enqueue.mockImplementation(action => { if (action === 'open') interactDoor(world); });
-    const button = root.querySelector('#btn-open');
+    enqueue.mockImplementation(action => { if (action === 'interact') interactContext(world, false); });
+    const button = root.querySelector('#btn-interact');
     let label;
     const setLabel = vi.fn(value => { label = value; });
     Object.defineProperty(button, 'textContent', { get: () => label, set: setLabel });
@@ -227,14 +232,14 @@ describe('HUD state', () => {
     expect(setLabel.mock.calls).toEqual([['UNLOCK']]);
 
     const touch = { pointerType: 'touch', button: 0, pointerId: 7, isPrimary: false };
-    buttonEvent('open', 'pointerdown', { ...touch, timeStamp: 100 });
+    buttonEvent('interact', 'pointerdown', { ...touch, timeStamp: 100 });
     expect(doors[0]).toMatchObject({ isOpen: true, locked: false });
     update();
-    buttonEvent('open', 'touchstart', { timeStamp: 101 });
-    buttonEvent('open', 'click', { detail: 1, timeStamp: 349 });
+    buttonEvent('interact', 'touchstart', { timeStamp: 101 });
+    buttonEvent('interact', 'click', { detail: 1, timeStamp: 349 });
     expect(doors[0].isOpen).toBe(true);
 
-    buttonEvent('open', 'pointerdown', { ...touch, timeStamp: 350 });
+    buttonEvent('interact', 'pointerdown', { ...touch, timeStamp: 350 });
     expect(doors[0].isOpen).toBe(false);
     update();
     expect(setLabel.mock.calls).toEqual([['UNLOCK'], ['CLOSE'], ['OPEN']]);
@@ -250,26 +255,23 @@ describe('HUD state', () => {
       expect(el(`btn-${id}`).disabled).toBe(true);
       expect(el(`key-${id}`).getAttribute('aria-disabled')).toBe('true');
     }
-    for (const id of ['takedown', 'sabotage', 'hack', 'open']) {
-      expect(el(`btn-${id}`).hidden).toBe(true);
-      expect(el(`key-${id}`).hidden).toBe(true);
-    }
+    expect(el('btn-interact')).toMatchObject({ disabled: true, textContent: 'ACT' });
 
     Object.assign(world.player, { ammo: 2, reserve: 3, coins: 1, fireCooldown: 0 });
     world.peekCandidate = { x: 26, y: 0 };
     hud.update(world, { peeking: true, moving: false }, levels);
-    for (const id of ['fire', 'coin', 'reload', 'peek', 'hack']) {
+    for (const id of ['fire', 'coin', 'reload', 'peek', 'interact']) {
       expect(el(`btn-${id}`).disabled).toBe(false);
       expect(el(`key-${id}`).getAttribute('aria-disabled')).toBe('false');
     }
     expect(el('btn-peek').getAttribute('aria-pressed')).toBe('true');
-    expect(el('btn-hack').hidden).toBe(false);
-    expect(el('btn-open').hidden).toBe(true);
+    expect(el('btn-interact').textContent).toBe('HACK');
+    expect(el('interact-label').textContent).toBe('HACK');
   });
 
   it.each([
     ['COMPROMISED', 'failure', 'Spotted by Guard', true],
-    ['COMPLETE', 'success', 'Extraction confirmed', false],
+    ['COMPLETE', 'success', 'Clean Infiltration — Zero Alarms', false],
   ])('opens a debrief with stats for %s', (phase, outcome, reason, nextDisabled) => {
     const { hud, root } = bindHud();
     const mission = createMission([], { x: 200, y: 0, radius: 40 });
@@ -278,7 +280,7 @@ describe('HUD state', () => {
     hud.update(makeWorld({ mission }), {}, levels);
     const el = id => root.querySelector(`#${id}`);
     expect(el('mission-summary')).toMatchObject({ open: true, dataset: { outcome } });
-    expect(el('summary-reason').textContent).toBe(reason);
+    expect(el('summary-breakdown-value').textContent).toBe(reason);
     expect(el('summary-time').textContent).toBe('1:02 / 1:30 par');
     expect(el('summary-shots').textContent).toBe('4');
     expect(el('summary-takedowns').textContent).toBe('1');
@@ -287,7 +289,7 @@ describe('HUD state', () => {
 });
 
 describe('touch action dock', () => {
-  it.each(['open', 'takedown', 'sabotage', 'hack', 'fire', 'reload', 'coin', 'peek', 'environment'])
+  it.each(['interact', 'fire', 'reload', 'coin', 'peek'])
     ('keeps %s presses from bubbling to playfield input', action => {
       const { buttonEvent } = bindHud();
       for (const type of ['pointerdown', 'touchstart']) {
@@ -297,8 +299,9 @@ describe('touch action dock', () => {
       }
     });
 
-  it.each(['takedown', 'reload', 'hack'])('accepts a secondary touch for %s without firing twice', action => {
+  it('accepts a secondary touch for reload without firing twice', () => {
     const { buttonEvent, enqueue } = bindHud();
+    const action = 'reload';
     const touch = { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX: 50, clientY: 35 };
     buttonEvent(action, 'pointerdown', touch);
     buttonEvent(action, 'pointerup', touch);
@@ -309,15 +312,15 @@ describe('touch action dock', () => {
 
   it('supports touchstart-only door taps and keyboard activation without duplicating long touches', () => {
     const { root, buttonEvent, enqueue } = bindHud();
-    expect(buttonEvent('open', 'touchstart', { timeStamp: 100 }).defaultPrevented).toBe(true);
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith('open');
-    buttonEvent('open', 'click', { detail: 0, timeStamp: 200 });
+    expect(buttonEvent('interact', 'touchstart', { timeStamp: 100 }).defaultPrevented).toBe(true);
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
+    buttonEvent('interact', 'click', { detail: 0, timeStamp: 200 });
     expect(enqueue).toHaveBeenCalledTimes(2);
-    buttonEvent('open', 'click', { pointerType: 'touch', detail: 1, timeStamp: 600 });
+    buttonEvent('interact', 'click', { pointerType: 'touch', detail: 1, timeStamp: 600 });
     expect(enqueue).toHaveBeenCalledTimes(2);
-    root.querySelector('#btn-open').disabled = true;
-    buttonEvent('open', 'touchstart', { timeStamp: 700 });
-    buttonEvent('open', 'click', { detail: 0, timeStamp: 701 });
+    root.querySelector('#btn-interact').disabled = true;
+    buttonEvent('interact', 'touchstart', { timeStamp: 700 });
+    buttonEvent('interact', 'click', { detail: 0, timeStamp: 701 });
     expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
@@ -345,12 +348,12 @@ describe('touch action dock', () => {
     expect(setPeekHeld).not.toHaveBeenCalled();
   });
 
-  it('starts sabotage on touch press and keeps keyboard activation', () => {
+  it('starts the context action on secondary touch press and keeps keyboard activation', () => {
     const { buttonEvent, enqueue } = bindHud();
-    buttonEvent('sabotage', 'pointerdown', { pointerType: 'touch', isPrimary: false, button: 0 });
-    buttonEvent('sabotage', 'click', { pointerType: 'touch', detail: 1 });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith('sabotage');
-    buttonEvent('sabotage', 'click', { detail: 0 });
+    buttonEvent('interact', 'pointerdown', { pointerType: 'touch', isPrimary: false, button: 0 });
+    buttonEvent('interact', 'click', { pointerType: 'touch', detail: 1 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
+    buttonEvent('interact', 'click', { detail: 0 });
     expect(enqueue).toHaveBeenCalledTimes(2);
   });
 });

@@ -59,13 +59,8 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 | Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left to walk silently; push past the dashed ring to run |
 | Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** on the left to shoot; lifting the aim thumb cancels. |
 | Peek around a corner | Hold E when a corner is in reach | Hold **PEEK** on the left when it lights up |
-| Takedown | X when the prompt appears | Tap **TAKEDOWN** on the right when it appears |
-| Open, unlock, or close a door | F near the doorway, or C if F is showing a light or body action | Tap **OPEN**, **UNLOCK**, or **CLOSE** on the right |
-| Switch lights | F when **SWITCH LIGHT** appears | Tap **SWITCH LIGHT** on the right |
-| Drag or drop a body | F when **DRAG BODY** or **DROP BODY** appears | Tap **DRAG** or **DROP** on the right |
-| Sabotage an alarm panel | Press F within 44px and stay in reach for 1.2 seconds | Tap **SABOTAGE** on the right and stay in reach |
-| Power down a linked camera | Press F within 44px of its control panel | Tap **DISABLE CAM** on the right |
-| Work on an objective | Stop within reach, or press C as you release movement to settle faster | Stop within reach, or tap **HACK** or **OPEN** as you release the move stick |
+| Interact | F or X uses the displayed action; C uses the secondary action when one is shown | Tap the active pill above **RLD**; it shows **ACT** while idle |
+| Work on an objective | Stop within reach, or use **HACK** or **COLLECT** to settle faster | Stop within reach, or tap **HACK** or **COLLECT** as you release the move stick |
 | Reload | R | Tap **RLD** |
 | Distraction | G or right-click throws toward the pointer; G with an idle pointer throws straight ahead | Tap **COIN** to throw along the right stick or, if idle, straight ahead |
 | Settings | Open **☰** for Auto-Lock. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **☰** for the suppressor and aim settings |
@@ -74,23 +69,29 @@ On a phone, rotate to landscape to play. The game pauses in portrait, and compac
 
 Sound effects start after your first interaction. Toggle **SFX** in **☰ Controls** to mute them; the setting is saved in this browser. Muting does not change what guards can hear.
 
+The interaction pill prioritizes takedowns, security panels and hacks, usable doors, intel, lights, then bodies. Stay in reach for 1.2 seconds after starting an alarm-panel sabotage. In 3D, the amber ring shows the current reach of your footsteps. Pale blue arcs at a wall or door mark nearby guard footsteps you can't see.
+
 Auto-Lock starts off. If enabled, it assists only while holding aim; walking and running still face the direction of travel. **LOCKED** means you have enough focus for a lethal hit at effective range. Shots start to spread past 320 px and only graze guards beyond 340 px. A graze briefly stuns and alerts the guard. For a takedown, approach a patrolling or coin-distracted guard's blue rear arc.
 
 Hold still near the blue intel case or inside the gold sabotage ring, then reach the green extraction zone. The edge arrow points toward the nearest active objective when it is off-screen, or when the intel case is out of sight. If spotted, break line of sight before two seconds of continuous exposure compromises the mission.
 
-The full-screen debrief compares your time with par and shows your rating, takedowns, and shots fired. GHOST means no detections, facility alarms, or kills. SHADOW means a kill without a detection or facility alarm. OPERATIVE means you were detected or the facility alarm sounded. CQC takedowns are nonlethal.
+The full-screen debrief explains what led to capture or highlights how cleanly you extracted. It also compares your time with par and shows your rating, takedowns, and shots fired. GHOST means no detections, facility alarms, or kills. SHADOW means a kill without a detection or facility alarm. OPERATIVE means you were detected or the facility alarm sounded. CQC takedowns are nonlethal.
 
 Field Training starts on your first visit. Its six rooms teach movement, quiet door use, peeking and camera shutdown, suppressed shooting and reloading, takedowns and keycards, and coin distractions before extraction. Confirmed detection ends training; **Retry Mission** restarts at Room 1. You can skip to Mission 01 from **Mission Select**.
 
 Successful extraction unlocks the next numbered mission and saves your best rating in this browser. The campaign runs through Mission 06, Black Site Reactor. **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
 
-Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Guards scan all the way around when they reach a clue or your last known position. Suspicious and alerted guards can notice you outside their cone within 55 px unless cover blocks them; approaching a coin-distracted guard from behind is the exception. Newly alerted guards shout, drawing allies within 220 px. Coins bounce off walls and closed doors and clink on landing.
+Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Guards scan all the way around when they reach a clue or your last known position. Front and side flanks are noticed within 95 px, or 125 px under a shared light. Silent approaches stay hidden in the 52 px rear takedown wedge. Newly alerted guards shout, drawing allies within 220 px. Coins bounce off walls and closed doors and clink on landing.
 
 When a suspicious or alerted guard or a tracking camera loses sight of you, the wireframe chevron marks the last spot it saw. It fades as the search begins or the lead goes cold. Gunfire leaves brass on the floor, and running leaves brief dust puffs. If you're compromised, **Retry Mission** starts the entire level again.
 
-The warm rim means you're **LIT**. The slate-blue tint means you're **HIDDEN**: a standard guard's sight drops from 360 to 160 px and visual suspicion builds at 55% speed. Switches are silent, but a patrol left in darkness may walk over and turn the lights back on. Shooting a bulb breaks it for the rest of the attempt and draws guards within 150 px of the glass. Drag bodies at a silent 68 px/s and drop them behind a closed door or in shadow, where body discovery drops from 240 to 75 px. Firing or peeking also drops the body.
+You can see in all directions, with a clear 290 px radius fading into fog at 430 px. Walls and closed doors block sight; peeking lets you see around a corner without extending that range.
 
-Walls and closed doors block sight, light, movement, and bullets. Your 135° forward view reaches 440 px, with 110 px of close awareness around you. The floor plan remains dimly visible outside your sight, but light pools appear only within it. Hold E or **PEEK** near a corner to shift the view without moving your character.
+The warm rim means you're **LIT**: guard cones widen and suspicion builds twice as fast. The slate-blue tint means you're **HIDDEN**: a standard guard's cone range drops from 360 to 160 px and cone suspicion builds at 55% of the base rate. Guards still notice nearby front and side flanks within 95 px, or 125 px if you're both under the same active light. For takedowns, walk silently into the tight rear wedge (110° wide, 52 px deep).
+
+Switches are silent, but a patrol left in darkness may walk over and turn the lights back on. Shooting a bulb breaks it for the rest of the attempt and draws guards within 150 px of the glass. Drag bodies at a silent 68 px/s and drop them behind a closed door or in shadow, where body discovery drops from 240 to 75 px. Firing or peeking also drops the body.
+
+Walls and closed doors block sight, light, movement, and bullets. The floor plan remains dimly visible outside your sight, but light pools appear only within it. Hold E or **PEEK** near a corner to shift the view without moving your character.
 
 Walk over Yellow, Red, and Cyan keycards to collect them. Guards carrying a card drop it when taken down or eliminated. A card unlocks matching doors permanently for the current run. Operate doors at walking speed or slower to stay quiet; at running speed the sound carries 140 px. Guards can open unlocked doors and close them behind themselves when back on patrol.
 

@@ -274,9 +274,9 @@ describe('facility alarm', () => {
 
   it('widens actual guard vision, not just the drawing', () => {
     const guard = makeGuard();
-    const angle = GUARD.visionHalfArc * 1.1;
+    const angle = GUARD.visionHalfArc * 1.1 * 1.25;
     const world = makeWorld({
-      player: makePlayer({ x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) }),
+      player: makePlayer({ x: 180 * Math.cos(angle), y: 180 * Math.sin(angle) }),
       guards: [guard], security: createSecurity(),
     });
     updateGuards(world, STEP);

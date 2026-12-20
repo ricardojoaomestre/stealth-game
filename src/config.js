@@ -79,8 +79,8 @@ export const DISTRACTION = {
 };
 
 export const CQC = {
-  reach: 54,
-  halfArc: radians(130 / 2),
+  reach: 52,
+  halfArc: radians(110 / 2),
   duration: 0.28,
   grabOffset: 20,
   trauma: 0.40,
@@ -90,7 +90,9 @@ export const LIGHTING = {
   switchReach: 44,
   switchSuspicion: 0.55,
   shadowRangeScale: 160 / 360,
-  litSuspicionScale: 1,
+  litSuspicionScale: 2,
+  litVisionScale: 1.25,
+  litVisionMaxBonus: 0.15,
   shadowSuspicionScale: 0.55,
   bulbHitRadius: 16,
   shatterRadius: 150,
@@ -130,7 +132,10 @@ export const GUARD = {
   bodyVisionRange: 240,
   shadowBodyVisionRange: 75,
   bodySuspicion: 0.65,
-  instinctRange: 55,
+  peripheralRange: 95,
+  litPeripheralRange: 125,
+  peripheralSuspicionRate: 1.6,
+  alertProximityRange: 55,
   trackingTurn: 10,
   investigateDuration: 3.5,
   searchDuration: 4,
@@ -179,7 +184,7 @@ export const SOUND = {
   stepMin: 40,
   stepMax: 250,
   stepInterval: 0.85,
-  stepThreshold: 90,
+  stepThreshold: silentWalkCap,
   stepReferenceSpeed: 120,
   rippleStart: 10,
   rippleEase: 8,
@@ -200,6 +205,8 @@ export const SOUND = {
     door: [0.45, 0.65],
   },
 };
+
+export const GUARD_FOOTSTEP = { range: 230, stride: 42, lifetime: 0.48 };
 
 export const INPUT = {
   stickRadius: 58,
@@ -223,9 +230,8 @@ export const CAMERA = {
 };
 
 export const VISIBILITY = {
-  forwardRange: 440,
-  halfArc: radians(135 / 2),
+  clearRadius: 290,
+  fogRadius: 430,
   peekCornerDistance: 42,
   peekOffset: 26,
-  peripheralRadius: 110,
 };

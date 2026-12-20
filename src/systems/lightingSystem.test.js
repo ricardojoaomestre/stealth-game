@@ -42,7 +42,7 @@ function lightmapFixture() {
   const lightmap = createLightmap(document);
   const viewport = { width: 400, height: 400 };
   const sight = new Path2D();
-  const mask = { sight, forward: [{ x: 0, y: 0 }, { x: 40, y: -30 }, { x: 40, y: 30 }], player: { x: 0, y: 0 } };
+  const mask = { sight, player: { x: 0, y: 0 } };
   lightmap.resize(viewport.width, viewport.height);
   const draw = (lights, walls, view = { x: -200, y: -200, zoom: 1 }) =>
     lightmap.draw(scene, lights, walls, mask, view, viewport);
@@ -88,8 +88,7 @@ describe('environmental lighting', () => {
     const fills = layer.fill.mock.results.map(result => result.value);
     expect(layer.fillRect.mock.results[0].value).toEqual({ mode: 'source-over', style: 'rgba(6, 8, 14, 0.92)' });
     expect(layer.setTransform).toHaveBeenLastCalledWith(2, 0, 0, 2, 200, 120);
-    expect(layer.clip).toHaveBeenNthCalledWith(1, sight);
-    expect(layer.clip).toHaveBeenNthCalledWith(2, expect.any(Path2D), 'evenodd');
+    expect(layer.clip).toHaveBeenCalledExactlyOnceWith(sight);
     expect(layer.fill.mock.invocationCallOrder[0]).toBeGreaterThan(layer.clip.mock.invocationCallOrder[0]);
     expect(fills.map(({ mode }) => mode)).toEqual(['destination-out', 'destination-out', 'lighter', 'lighter']);
     expect(fills[0].path).toBe(fills[2].path);
@@ -121,7 +120,7 @@ describe('environmental lighting', () => {
     expect(ctx.fill).toHaveBeenCalledTimes(calls);
   });
 
-  it('uses 360px lit and 160px hidden, and applies 0.55x suspicion at the same angle and distance', () => {
+  it('uses 360px lit and 160px hidden, with 2x and 0.55x cone suspicion respectively', () => {
     function sample(x, isOn) {
       const guard = makeGuard();
       const world = makeWorld({
@@ -136,15 +135,10 @@ describe('environmental lighting', () => {
     expect(sample(361, true).seesPlayer).toBe(false);
     expect(sample(160, false).seesPlayer).toBe(true);
     expect(sample(161, false).seesPlayer).toBe(false);
-    expect(sample(105, false).suspicion).toBeCloseTo(sample(105, true).suspicion * 0.55);
-  });
-
-  it('does not instantly alert a suspicious guard using close-range instinct in a shadow', () => {
-    const guard = makeGuard({ state: 'SUSPICIOUS', suspicion: 0.5, target: { x: 0, y: 0, kind: 'body' } });
-    const world = makeWorld({ player: makePlayer({ x: -50 }), guards: [guard], ...createLighting([]) });
-    updateGuards(world, STEP);
-    expect(guard).toMatchObject({ state: 'SUSPICIOUS', seesPlayer: true });
-    expect(guard.suspicion).toBeCloseTo(0.5 + STEP * 0.55 / GUARD.closeDetectionTime);
+    const time = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) *
+      (105 - GUARD.closeVisionRange) / (360 - GUARD.closeVisionRange);
+    expect(sample(105, false).suspicion).toBeCloseTo(STEP * 0.55 / time, 8);
+    expect(sample(105, true).suspicion).toBeCloseTo(STEP * 2 / time, 8);
   });
 
   it.each([

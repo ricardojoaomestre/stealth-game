@@ -17,7 +17,7 @@ export function createDoors(doors = []) {
   }));
 }
 
-export function doorCandidate(world) {
+export function doorCandidate(world, accepts) {
   const { player } = world;
   if (player.lunge) return null;
   const obstacles = solidObstacles(world);
@@ -27,7 +27,7 @@ export function doorCandidate(world) {
     const closestX = clamp(player.x, door.x, door.x + door.w);
     const closestY = clamp(player.y, door.y, door.y + door.h);
     const distance = Math.hypot(player.x - closestX, player.y - closestY);
-    if (distance > nearest || !hasLineOfSight(player.x, player.y, closestX, closestY,
+    if (distance > nearest || (accepts && !accepts(door)) || !hasLineOfSight(player.x, player.y, closestX, closestY,
       obstacles.filter(wall => wall !== door))) continue;
     best = door;
     nearest = distance;
@@ -48,6 +48,12 @@ function doorwayOccupied({ player, guards, bodies = [] }, door) {
     bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, door));
 }
 
+export function canOperateDoor(world, door, action = doorAction(world, door)) {
+  if (action === 'LOCKED') return false;
+  if (action === 'CLOSE') return !door.stayOpen && !doorwayOccupied(world, door);
+  return action !== 'OPEN' || !door.quietOnly || world.player.speed <= MOVEMENT.silentWalkCap;
+}
+
 // Return true for a consumed interaction, even if the door cannot move.
 export function interactDoor(world, door = doorCandidate(world)) {
   if (!door || world.player.lunge) return false;
@@ -57,8 +63,7 @@ export function interactDoor(world, door = doorCandidate(world)) {
     world.audio?.playLockedBuzz();
     return true;
   }
-  if ((action === 'CLOSE' && (door.stayOpen || doorwayOccupied(world, door))) ||
-      (action === 'OPEN' && door.quietOnly && loud)) return true;
+  if (!canOperateDoor(world, door, action)) return true;
   door.locked = false;
   door.isOpen = action !== 'CLOSE';
   door.openedBy = null;

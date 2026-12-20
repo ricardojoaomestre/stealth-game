@@ -49,11 +49,7 @@
           <span class="action-slot fire-slot"><button type="button" class="pill" id="btn-fire">FIRE</button></span>
         </div>
         <div class="action-side utility-actions">
-          <button type="button" class="pill" id="btn-environment" hidden>SWITCH LIGHT</button>
-          <button type="button" class="pill" id="btn-takedown" hidden>TAKEDOWN</button>
-          <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel" hidden>SABOTAGE</button>
-          <button type="button" class="pill" id="btn-hack" hidden>HACK</button>
-          <button type="button" class="pill" id="btn-open" hidden>OPEN</button>
+          <button type="button" class="pill" id="btn-interact" aria-label="Interact" disabled>ACT</button>
           <span class="action-slot reload-slot"><button type="button" class="pill" id="btn-reload" aria-label="Reload" disabled>RLD</button></span>
         </div>
       </div>
@@ -64,11 +60,8 @@
         <span class="keybind" id="key-coin"><kbd>G</kbd> Coin</span>
         <span class="keybind" id="key-reload" aria-disabled="true"><kbd>R</kbd> Reload</span>
         <span class="keybind" id="key-peek" aria-disabled="true"><kbd>E</kbd> Hold to Peek</span>
-        <span class="keybind" id="key-takedown" hidden><kbd>X</kbd> Takedown</span>
-        <span class="keybind" id="key-sabotage" hidden><kbd>F</kbd> <span id="sabotage-label">Sabotage</span></span>
-        <span class="keybind" id="key-hack" hidden><kbd>C</kbd> Hack</span>
-        <span class="keybind" id="key-open" hidden><kbd id="open-key">F</kbd> <span id="open-label">OPEN</span></span>
-        <span class="keybind" id="key-environment" hidden><span id="environment-label">SWITCH LIGHT</span> <kbd>[F]</kbd></span>
+        <span class="keybind" id="key-interact" aria-disabled="true"><kbd>[F]</kbd> <span id="interact-label">ACT</span></span>
+        <span class="keybind" id="key-interact-secondary" hidden><kbd>[C]</kbd> <span id="interact-secondary-label"></span></span>
         <span class="badge" id="focus-status" hidden></span>
         <span class="badge" id="alert-status" role="status" hidden></span>
       </div>
@@ -96,10 +89,10 @@
           </div>
           <p><strong>Desktop:</strong> Hold WASD to walk or Shift + WASD to run.
             Point to aim. Hold left-click or Space to steady, then release to fire.
-            Hold E to peek from cover. G or right-click throws a coin. F uses nearby doors, panels, and light
-            switches, or drags and drops bodies. C operates a door when F shows a light or body action. X is takedown.</p>
+            Hold E to peek from cover. G or right-click throws a coin. Press F (or X) for the action shown.
+            When two targets overlap, C uses the secondary action.</p>
           <p><strong>Touch:</strong> Drag left to move; push beyond the ring to run. Aim on the right, then tap FIRE or
-            COIN on the left. Hold PEEK by a corner.</p>
+            COIN on the left. Hold PEEK by a corner. The pill above RLD shows the highest-priority nearby action.</p>
           <p><strong>Shadows:</strong> Use switches or shoot bulbs to darken a room. Hide bodies in dark corners
             or behind closed doors. Fire or peek to release a body immediately.</p>
           <p><strong>Mission:</strong> Walk over keycards to collect them. Hold still in objective rings,
@@ -116,7 +109,8 @@
       <section class="summary-content" id="summary-debrief">
         <p class="summary-label" id="summary-mission">Mission debrief</p>
         <h2 id="summary-title">MISSION COMPLETE</h2>
-        <p id="summary-reason"></p>
+        <p class="summary-breakdown" id="summary-reason"><span class="summary-label">Tactical Breakdown</span>
+          <span id="summary-breakdown-value"></span></p>
         <dl>
           <div><dt>Rating</dt><dd id="summary-rating"></dd></div>
           <div><dt>Time</dt><dd id="summary-time"></dd></div>

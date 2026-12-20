@@ -7,6 +7,12 @@ const OBJECTIVE_RADIUS = 40;
 const SETTLED_SPEED = 15;
 const CAPTURE_SECONDS = 2;
 const EPSILON = 1e-9;
+const FAILURE_REASONS = {
+  guard: 'Spotted by Guard',
+  camera: 'Caught by Security Camera',
+  body: 'Downed Body Discovered',
+  alarm: 'Facility Alarm Triggered',
+};
 
 export function createMission(objectives, extraction) {
   return {
@@ -17,13 +23,29 @@ export function createMission(objectives, extraction) {
     completed: new Set(),
     extraction: { ...extraction },
     exposure: 0,
+    exposureCause: null,
+    firstDetectionCause: null,
     failureReason: null,
+    interactionTarget: null,
     elapsed: 0,
     metrics: { detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 },
   };
 }
 
 export const missionEnded = mission => mission.phase === 'COMPLETE' || mission.phase === 'COMPROMISED';
+
+export function compromiseMission(mission, cause) {
+  mission.phase = 'COMPROMISED';
+  mission.failureReason = FAILURE_REASONS[cause] ?? FAILURE_REASONS.guard;
+}
+
+export function tacticalBreakdown({ phase, failureReason, metrics }) {
+  if (phase !== 'COMPLETE') return failureReason ?? 'Mission failed';
+  const { detections, shotsFired, alarms } = metrics;
+  if (!alarms && !detections && !shotsFired) return 'Ghost Run — Zero Detections & Zero Shots';
+  if (!alarms) return 'Clean Infiltration — Zero Alarms';
+  return 'Extraction Secured — Escaped a Facility Alarm';
+}
 
 export function stealthRating({ detections, kills, alarms }) {
   return detections > 0 || alarms > 0 ? 'OPERATIVE' : kills > 0 ? 'SHADOW' : 'GHOST';
@@ -51,20 +73,21 @@ function isInside(player, point, walls) {
     hasLineOfSight(player.x, player.y, point.x, point.y, walls);
 }
 
-export function objectiveInReach(world) {
+export function objectiveInReach(world, type, accepts) {
   const { mission, player } = world;
   if (mission.phase !== 'OBJECTIVES' || player.lunge) return null;
   const walls = solidObstacles(world);
-  return nearestObjective(mission, player, point => !actionObjective(point) && isInside(player, point, walls));
+  return nearestObjective(mission, player, point => !actionObjective(point) &&
+    (!type || point.type === type) && (!accepts || accepts(point)) && isInside(player, point, walls));
 }
 
-export function startObjectiveInteraction(world, moving, type) {
-  const target = !moving && objectiveInReach(world);
-  if (!target || (type && target.type !== type)) return false;
+export function startObjectiveInteraction(world, moving, type, target = !moving && objectiveInReach(world, type)) {
+  if (moving || !target) return false;
   // An explicit interaction settles residual drift; the same timed hold then
   // runs as when the player simply stops in reach.
   const { player } = world;
   player.vx = player.vy = player.speed = 0;
+  world.mission.interactionTarget = target;
   return true;
 }
 
@@ -72,11 +95,17 @@ export function updateMission(world, dt, moving = false) {
   const { mission, player, guards, walls } = world;
   if (missionEnded(mission)) return;
   mission.elapsed += dt;
-  const exposed = guards.some(hasAlertSight);
-  mission.exposure = exposed ? mission.exposure + dt : 0;
+  const spotter = guards.find(hasAlertSight);
+  if (spotter) {
+    // Attribute capture to the lead that began this uninterrupted exposure.
+    mission.exposureCause ??= spotter.alertCause ?? 'guard';
+    mission.exposure += dt;
+  } else {
+    mission.exposure = 0;
+    mission.exposureCause = null;
+  }
   if (mission.exposure >= CAPTURE_SECONDS - EPSILON) {
-    mission.phase = 'COMPROMISED';
-    mission.failureReason = 'Spotted by Guard';
+    compromiseMission(mission, mission.exposureCause);
     return;
   }
 
@@ -99,7 +128,10 @@ export function updateMission(world, dt, moving = false) {
           objective.type === 'KEYCARD' && player.keycards?.has(objective.keyColor)) complete(objective);
     }
     const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
-    const target = settled && objectiveInReach(world);
+    const requested = mission.interactionTarget;
+    if (requested && (!settled || !isAvailable(mission, requested) ||
+        !isInside(player, requested, solidObstacles(world)))) mission.interactionTarget = null;
+    const target = settled && (mission.interactionTarget ?? objectiveInReach(world));
     for (const objective of mission.objectives) {
       if (!objective.completed && objective !== target) objective.progress = 0;
     }
@@ -108,6 +140,7 @@ export function updateMission(world, dt, moving = false) {
       if (target.progress >= target.holdTime - EPSILON) {
         target.progress = target.holdTime;
         complete(target);
+        mission.interactionTarget = null;
         if (target.type === 'SABOTAGE') world.audio?.playPanelInteract();
       }
     }

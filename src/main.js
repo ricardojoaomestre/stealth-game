@@ -6,7 +6,7 @@ import { drawVisionCone } from './core/vision.js';
 import { updateRipples } from './systems/acoustics.js';
 import { createGameAudio } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
-import { drawDoors, drawKeycards, interactDoor, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
+import { drawDoors, drawKeycards, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
 import {
   barrelRecoil, consumeHitstop, drawFloorJuice, drawImpactJuice, drawLkpGhost, muzzleDistance,
@@ -16,13 +16,13 @@ import { createLevelManager } from './systems/levelManager.js';
 import {
   createLightmap, drawEntityShadow, drawLightFixtures, guardDetectionRange, updateConcealment, updateLightSparks,
 } from './systems/lightingSystem.js';
-import { drawMission, drawMissionBearing, missionEnded, startObjectiveInteraction, updateMission } from './systems/missionSystem.js';
+import { drawMission, drawMissionBearing, missionEnded, updateMission } from './systems/missionSystem.js';
 import {
-  drawTargets, dropBody, environmentalAction, fireShot, interactEnvironment, isLocked, reload, resolveAim,
-  tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
+  drawTargets, dropBody, fireShot, interactContext, isLocked, reload, resolveAim,
+  updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
 import {
-  drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, startSabotage, updateSecurity,
+  drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, updateSecurity,
 } from './systems/securitySystem.js';
 import { drawTutorialMarker, tutorialPrompt, updateTutorial } from './systems/tutorialSystem.js';
 import { createVisibility, drawPeekSightline, visibilityPath } from './systems/visibilitySystem.js';
@@ -157,36 +157,12 @@ function tick(now, dt) {
       case 'reload':
         reload(world);
         break;
-      case 'takedown':
-        tryTakedown(world);
-        break;
       case 'peek':
         if (world.player.draggedBody) dropBody(world);
         break;
       case 'interact':
-        if (!interactEnvironment(world) && !startSabotage(world) && !interactDoor(world) &&
-            !startObjectiveInteraction(world, moving)) tryTakedown(world);
-        break;
-      case 'dragBody':
-        interactEnvironment(world, 'DRAG');
-        break;
-      case 'dropBody':
-        interactEnvironment(world, 'DROP');
-        break;
-      case 'lightSwitch':
-        interactEnvironment(world, 'SWITCH LIGHT');
-        break;
-      case 'open':
-        if (!interactDoor(world)) startObjectiveInteraction(world, moving, 'INTEL');
-        break;
-      case 'objective':
-        if (!environmentalAction(world) || !interactDoor(world)) startObjectiveInteraction(world, moving);
-        break;
-      case 'hack':
-        startObjectiveInteraction(world, moving, 'SABOTAGE');
-        break;
-      case 'sabotage':
-        startSabotage(world);
+      case 'interactSecondary':
+        interactContext(world, moving, action.type === 'interactSecondary');
         break;
       case 'throwCoin':
         throwCoin(world, action.aim, view);
@@ -343,7 +319,7 @@ function drawGuard(guard, world) {
   }
   ctx.restore();
 
-  if (!stunned && (alert || suspicious)) {
+  if (!stunned && (alert || guard.suspicion > 0)) {
     ctx.save();
     ctx.translate(guard.x, guard.y - GUARD.radius - 11);
     ctx.font = '800 15px system-ui, sans-serif';
@@ -351,10 +327,12 @@ function drawGuard(guard, world) {
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#18181b';
-    ctx.strokeText(alert ? '!' : '?', 0, 0);
-    ctx.fillStyle = color;
-    ctx.fillText(alert ? '!' : '?', 0, 0);
-    if (suspicious) {
+    if (alert || suspicious) {
+      ctx.strokeText(alert ? '!' : '?', 0, 0);
+      ctx.fillStyle = color;
+      ctx.fillText(alert ? '!' : '?', 0, 0);
+    }
+    if (!alert) {
       ctx.fillStyle = '#18181b';
       ctx.fillRect(-8, 8, 16, 3);
       ctx.fillStyle = color;
@@ -492,7 +470,7 @@ function drawStick(stick, color, r, threshold, highlight) {
 function drawFlatWorld(options, aim) {
   const { width, height } = viewport;
   const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, tutorial, juice } = world;
-  const { origin, walls: obstacles, sight, forward, contains, training, aiming } = options;
+  const { origin, walls: obstacles, sight, contains, training, aiming } = options;
   const recoil = barrelRecoil(juice);
   const visibleGuards = guards.filter(contains);
   const worldViewport = { width: width / view.zoom, height: height / view.zoom };
@@ -511,7 +489,7 @@ function drawFlatWorld(options, aim) {
   drawGrid(view, worldViewport);
   drawWallShadows(obstacles);
   ctx.restore();
-  lightmap.draw(ctx, world.lights, obstacles, { sight, forward, player }, view, viewport);
+  lightmap.draw(ctx, world.lights, obstacles, { sight, player }, view, viewport);
 
   ctx.save();
   ctx.clip(sight);
@@ -532,11 +510,12 @@ function drawFlatWorld(options, aim) {
   drawSecurityCones(ctx, world, contains);
   for (const guard of visibleGuards) {
     if (guard.stun === 0 && player.lunge?.guard !== guard) {
-      drawVisionCone(ctx, guard, obstacles, guardDetectionRange(guard, player), guardVisionHalfArc(world, guard), guardConeColor(guard));
+      drawVisionCone(ctx, guard, obstacles, guardDetectionRange(guard, player),
+        guardVisionHalfArc(world, guard, player), guardConeColor(guard));
     }
     if (canTakedown(guard) && player.lunge?.guard !== guard) {
       const active = guard === cqcCandidate;
-      wedge(guard.x, guard.y, CQC.reach, guard.angle + Math.PI, CQC.halfArc,
+      drawVisionCone(ctx, { ...guard, angle: guard.angle + Math.PI }, obstacles, CQC.reach, CQC.halfArc,
         active ? '#38bdf855' : '#38bdf818', active ? '#7dd3fcaa' : undefined);
     }
   }
@@ -570,6 +549,22 @@ function drawFlatWorld(options, aim) {
   ctx.restore();
 }
 
+let sightFrame;
+function frameSight(player, walls, origin) {
+  if (sightFrame?.x === player.x && sightFrame.y === player.y &&
+      sightFrame.origin.x === origin.x && sightFrame.origin.y === origin.y &&
+      sightFrame.walls.length === walls.length && sightFrame.walls.every((wall, i) => wall === walls[i])) {
+    return sightFrame;
+  }
+  // Snapshot the obstacles so a door toggle or a wall removed mid-mission
+  // invalidates the cached path, even if the player is standing still.
+  const snapshot = [...walls];
+  const { radial, peek, contains } = createVisibility(player, snapshot, origin);
+  return sightFrame = {
+    x: player.x, y: player.y, origin, walls: snapshot, sight: visibilityPath(radial, peek), contains,
+  };
+}
+
 function render(now) {
   const { width, height } = viewport;
   if (!width || !height) return;
@@ -577,15 +572,14 @@ function render(now) {
   const reducedMotion = motion.matches;
   const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
   const walls = solidObstacles(world);
-  const visibility = createVisibility(player, walls, origin);
-  const sight = visibilityPath(visibility.forward, visibility.peripheral);
+  const { sight, contains } = frameSight(player, walls, origin);
   const aiming = input.isAiming();
   const training = tutorial && !missionEnded(mission) ? tutorialPrompt(world, input.usingTouch) : null;
   const perspective = renderer3D?.available;
   view = cameraView(camera, reducedMotion);
   if (perspective) view = renderer3D.prepareView(view, viewport);
   const aim = input.getAim(now);
-  const options = { ...visibility, origin, walls, sight, aiming, aim, training, reducedMotion, now };
+  const options = { contains, origin, walls, sight, aiming, aim, training, reducedMotion, now };
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   sceneCanvas.hidden = !perspective;
   if (perspective) {
@@ -594,7 +588,7 @@ function render(now) {
   } else {
     drawFlatWorld(options, aim);
   }
-  drawMissionBearing(ctx, world, view, viewport, hud.height(), visibility.contains);
+  drawMissionBearing(ctx, world, view, viewport, hud.height(), contains);
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {

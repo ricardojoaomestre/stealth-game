@@ -157,17 +157,11 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   --action-color: #86efac;
   background: #153b29;
 }
-#btn-takedown { background: #123749; }
-#btn-sabotage {
-  --action-color: #67e8f9;
-  background: linear-gradient(90deg, #155768 var(--progress, 0%), #123137 var(--progress, 0%));
-}
 #btn-coin, #key-coin { --action-color: #fde68a; }
-#btn-environment, #key-environment { --action-color: #ffe8b0; }
-#key-environment {
-  position: fixed;
-  right: var(--right);
-  bottom: calc(50% + 6px);
+#btn-interact:not(:disabled), #key-interact[aria-disabled="false"] { --action-color: #fde68a; }
+#btn-interact:not(:disabled) {
+  background: linear-gradient(90deg, #69501f var(--progress, 0%), #33291c var(--progress, 0%));
+  box-shadow: 0 0 10px #fde68a55;
 }
 .pill:disabled, .keybind[aria-disabled="true"] {
   opacity: 0.35;
@@ -176,6 +170,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   pointer-events: none;
   cursor: default;
 }
+#btn-interact:disabled { opacity: 0.3; pointer-events: none; }
 .tactical-strip {
   position: fixed;
   inset: auto var(--right) var(--bottom) var(--left);
@@ -311,7 +306,18 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   font-size: clamp(26px, 5vw, 52px);
   line-height: 1.05;
 }
-#summary-reason { margin: 0; color: #e4e4e7; font-size: clamp(14px, 2.4vw, 18px); }
+.summary-breakdown {
+  margin: 0 auto;
+  padding: 8px 12px;
+  width: fit-content;
+  border: 1px solid var(--summary-accent);
+  border-radius: 6px;
+  background: #14151b;
+  color: #e4e4e7;
+  font-size: clamp(13px, 2.4vw, 17px);
+  font-weight: 700;
+}
+.summary-breakdown .summary-label { margin-inline-end: 0.6em; color: var(--summary-accent); }
 .summary-label {
   margin: 0;
   color: #a1a1aa;
@@ -376,11 +382,10 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 .fire-slot { grid-column: 2; grid-row: 2; }
 #btn-fire { min-width: 64px; min-height: 52px; }
 .utility-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: min(60vw, 290px);
+  grid-template-columns: minmax(44px, auto);
+  justify-items: end;
 }
+#btn-interact { min-width: 100px; }
 .using-touch .aim-setting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .using-touch .aim-setting button { min-height: 44px; white-space: normal; }
 

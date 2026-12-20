@@ -13,8 +13,13 @@ export function setGuardTarget(guard, { x, y }, kind, refresh = false) {
   guard.target = { x, y, kind };
 }
 
-export function alertGuard(world, guard, point, kind, { redirect = false } = {}) {
+export function alertGuard(world, guard, point, kind, { redirect = false, cause } = {}) {
   const newlyAlerted = guard.state !== 'ALERT';
+  if (newlyAlerted || (cause && !guard.seesPlayer)) {
+    guard.alertCause = cause ?? (kind === 'body' ||
+      (kind === 'player' && guard.bodyLead) ? 'body' : 'guard');
+    guard.bodyLead = false;
+  }
   if (newlyAlerted) {
     guard.alertShout = { x: guard.x, y: guard.y };
     guard.alarmChecked = false;
@@ -29,10 +34,16 @@ export function alertGuard(world, guard, point, kind, { redirect = false } = {})
   if (newlyAlerted) world.audio?.playGuardAlert();
 }
 
+export function noteDetection({ mission }, cause) {
+  if (!mission) return;
+  mission.firstDetectionCause ??= cause;
+  mission.metrics.detections++;
+}
+
 export function recordDetection(world, guard) {
   if (guard.confirmedDetection) return;
   guard.confirmedDetection = true;
-  if (world.mission) world.mission.metrics.detections++;
+  noteDetection(world, guard.alertCause ?? 'guard');
 }
 
 export function addSuspicion(world, guard, point, kind, gain) {
@@ -48,6 +59,11 @@ export function addSuspicion(world, guard, point, kind, gain) {
     if (guard.state === 'PATROL') guard.pace = 0;
     guard.state = 'SUSPICIOUS';
   }
-  if (kind === 'player' || !guard.seesPlayer) setGuardTarget(guard, point, kind, kind !== 'player');
+  if (kind === 'player' || !guard.seesPlayer) {
+    // Glimpses can replace the target before confirming detection. Keep the
+    // body lead through those glimpses, but not through unrelated new clues.
+    if (kind !== 'player') guard.bodyLead = kind === 'body';
+    setGuardTarget(guard, point, kind, kind !== 'player');
+  }
   if (newlySuspicious) world.audio?.playGuardSuspicious();
 }

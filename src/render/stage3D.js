@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, AmbientLight, BoxGeometry, BufferGeometry, CanvasTexture, Color, DirectionalLight,
+  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, DirectionalLight,
   DynamicDrawUsage, ExtrudeGeometry, Float32BufferAttribute, Group, HemisphereLight, LinearFilter,
   LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
   PointLight, Shape, Sprite, SpriteMaterial, Vector4,
@@ -10,12 +10,12 @@ import { VISIBILITY } from '../config.js';
 import { clamp, segmentAabbTime } from '../core/math.js';
 import { linkedLights } from '../systems/lightingSystem.js';
 import { canUseAlarm, facilityAlarmActive } from '../systems/securitySystem.js';
-import { visibilityPath } from '../systems/visibilitySystem.js';
+import { sightGradient } from '../systems/visibilitySystem.js';
 import { createLightPools3D, fixtureColor } from './lightPools3D.js';
 import { createProceduralTextures } from './proceduralTextures.js';
 import { placeOnGround, UNIT, yawFromHeading } from './tacticalCamera.js';
 
-const MASK_RADIUS = VISIBILITY.forwardRange + VISIBILITY.peekOffset + 8;
+const MASK_RADIUS = VISIBILITY.fogRadius + 8;
 const maskRead = `
   vec2 sightUv = (vSlateGround - slateSightRect.xy) * slateSightRect.zw;
   float visible = texture2D(slateSight, clamp(sightUv, 0.0, 1.0)).r;
@@ -30,6 +30,7 @@ function createSightMask(document) {
   texture.generateMipmaps = false;
   texture.minFilter = LinearFilter;
   const rect = new Vector4();
+  let lastSight;
 
   function shade(material, mode = 'floor') {
     const batchedWalls = mode === 'walls';
@@ -94,7 +95,9 @@ function createSightMask(document) {
     return material;
   }
 
-  function draw(player, { forward, peripheral }) {
+  function draw(player, sight) {
+    if (sight === lastSight) return;
+    lastSight = sight;
     const x = player.x - MASK_RADIUS, y = player.y - MASK_RADIUS;
     const diameter = MASK_RADIUS * 2;
     rect.set(x * UNIT, y * UNIT, 1 / (diameter * UNIT), 1 / (diameter * UNIT));
@@ -103,18 +106,8 @@ function createSightMask(document) {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
-    const falloff = ctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, VISIBILITY.peripheralRadius);
-    falloff.addColorStop(0.62, '#fff');
-    falloff.addColorStop(0.9, '#ababab');
-    falloff.addColorStop(1, '#222');
-    ctx.fillStyle = falloff;
-    ctx.fill(visibilityPath(peripheral));
-    const distance = ctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, MASK_RADIUS);
-    distance.addColorStop(0.67, '#fff');
-    distance.addColorStop(0.90, '#c2c2c2');
-    distance.addColorStop(1, '#373737');
-    ctx.fillStyle = distance;
-    ctx.fill(visibilityPath(forward));
+    ctx.fillStyle = sightGradient(ctx, player, fade => `rgba(255, 255, 255, ${1 - fade})`);
+    ctx.fill(sight);
     texture.needsUpdate = true;
   }
 
@@ -244,7 +237,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   moon.castShadow = true;
   moon.shadow.normalBias = 0.024;
   moon.shadow.bias = -0.00018;
-  scene.add(moon, moon.target, new AmbientLight(0x181c28, 0.55), new HemisphereLight(0x8186b5, 0x2a2332, 0.76));
+  scene.add(moon, moon.target, new HemisphereLight(0x8186b5, 0x2a2332, 0.76));
 
   // Keep the shader's light count stable even as individual fixtures go dark.
   const corridorLights = Array.from({ length: 3 }, () => {
@@ -388,7 +381,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
 
   function update(world, options, camera, cutawayTargets, mobile) {
     const { reducedMotion } = options;
-    mask.draw(world.player, options);
+    mask.draw(world.player, options.sight);
     const levelChanged = world !== worldRef;
     if (levelChanged) {
       worldRef = world;

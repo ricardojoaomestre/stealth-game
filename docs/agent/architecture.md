@@ -102,6 +102,8 @@ flowchart TD
 
 Campaign fail is 2 seconds of continuous `ALERT` + `seesPlayer` (`missionSystem.js`). Tutorial fails on any confirmed detection (`tutorialSystem.js`). Facility alarm is separate (`security.level === FACILITY`) and widens guard cones.
 
+The debrief attributes campaign capture to the lead that began the uninterrupted exposure; breaking contact clears that attribution. Training uses the first confirmed detection. On extraction, the breakdown is derived from the attempt's metrics independently of the saved rating.
+
 The last-known-position ghost records the last visible pose from guard or camera sight, never a hidden or heard position. It fades when a responder starts searching that spot or the lead goes cold. Replaying a level creates a fresh `world.juice`, including a fresh casing pool.
 
 ### Mission complete
@@ -124,8 +126,8 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 1. `createLighting` copies `level.lights` / `level.lightSwitches`. Undefined `lights` leaves `world.lights` undefined.
 2. `updateConcealment` marks `player.isInShadow` / `body.isInShadow` from active pools plus line of sight through `solidObstacles`.
-3. Shadow scales guard detection range by `LIGHTING.shadowRangeScale` and visual suspicion by `LIGHTING.shadowSuspicionScale`.
-4. `F` / environment pill prefers `interactEnvironment` (switch, drag, drop) before sabotage, doors, and objectives. `C` still opens a door when an environment action is showing.
+3. Shadow scales guard cone range and suspicion. Lit players widen the cone and double suspicion; the near peripheral check uses exact line of sight and reaches farther when both actors share an active pool. Body discovery uses the unmodified player-light cone (facility alarm still applies).
+4. `F`, `X`, and the touch interaction pill use the first action from `contextualActions`. `C` uses the second when present. The same query provides the HUD labels.
 5. Firing, peeking, or starting a takedown drops a dragged body.
 
 ### Audio
@@ -134,6 +136,7 @@ The last-known-position ghost records the last visible pose from guard or camera
 2. Systems call `world.audio?.play*`
 3. `main.js` `syncAlarmAudio` starts/stops the siren from facility alarm, pause, hidden tab, and mission end
 4. Mute persists in `stealth.sfxMuted` and zeros `masterGain`; hearing/ripples unchanged
+5. The 3D player noise ring uses the same radius as `updateFootsteps`. Guard footstep echoes are visual-only and use actual travel through the patrol/response route and the wall or closed-door seam to the player.
 
 ## External integrations
 
@@ -147,7 +150,7 @@ The last-known-position ghost records the last visible pose from guard or camera
 | `matchMedia` | `main.js` | reduced motion, coarse pointer, portrait |
 | Static hosting | `npm run build` → `dist/` | Relative URLs; serve `index.html` for directory URLs |
 
-The Three.js scene maps gameplay `(x, y)` onto ground `(x, 0, z)` with the same scale on both axes. It follows the existing camera lead, shake, and peek, and uses that perspective camera for ground raycasts. Sight, wall/door state, lights, and effects are read from the simulation; GPU shadows do not determine visibility or concealment.
+The Three.js scene maps gameplay `(x, y)` onto ground `(x, 0, z)` with the same scale on both axes. It follows the existing camera lead, shake, and peek, and uses that perspective camera for ground raycasts. Both renderers use the same radial visibility path, with an additional wall-clipped lean path while peeking and a player-centered fog gradient. Entity centers use exact line of sight. GPU lighting and shadows do not determine visibility or concealment.
 Append `?colliders` to show the authored collision footprints over the 3D geometry.
 
 No application APIs, auth, or env vars.
