@@ -3,8 +3,7 @@ import { angleDiff, clamp, hasLineOfSight, segmentAabbTime, TAU } from '../core/
 
 const PERIMETER_RAYS = 180;
 const CORNER_EPSILON = 1e-5;
-const { clearRadius, forwardRange, halfArc, peripheralRadius, shadowRgb, shadowOpacity } = VISIBILITY;
-const shadow = alpha => `rgba(${shadowRgb}, ${alpha})`;
+const { forwardRange, halfArc, peripheralRadius } = VISIBILITY;
 
 export function cornerPeek(player, walls) {
   const { x, y } = player;
@@ -71,11 +70,14 @@ export function playerCanSee(player, point, walls, origin = player, angle = play
 function cast({ x, y }, walls, range, start, arc) {
   const fullCircle = arc === TAU;
   const count = Math.ceil(PERIMETER_RAYS * arc / TAU);
+  // Extend the baseline rays so their chords reach the full requested range.
+  // Corner rays split those chords at the occluder edges.
   const rayLength = range / Math.cos(arc / count / 2) + 1e-3;
+  const rayLengthSq = rayLength * rayLength;
   const nearby = walls.filter(wall => {
     const dx = x - clamp(x, wall.x, wall.x + wall.w);
     const dy = y - clamp(y, wall.y, wall.y + wall.h);
-    return dx * dx + dy * dy <= rayLength ** 2;
+    return dx * dx + dy * dy <= rayLengthSq;
   });
   const angles = Array.from({ length: count + Number(!fullCircle) }, (_, i) => arc * i / count);
   function addCorners(left, top, right, bottom) {
@@ -101,24 +103,28 @@ function cast({ x, y }, walls, range, start, arc) {
     }
   }
   angles.sort((a, b) => a - b);
-  const polygon = angles.map(angle => {
-    const dx = rayLength * Math.cos(start + angle);
-    const dy = rayLength * Math.sin(start + angle);
+  const polygon = fullCircle ? [] : [{ x, y }];
+  for (let i = 0; i < angles.length; i++) {
+    if (i > 0 && angles[i] === angles[i - 1]) continue;
+    const angle = start + angles[i];
+    const dx = rayLength * Math.cos(angle);
+    const dy = rayLength * Math.sin(angle);
     let hit = 1;
     for (const wall of nearby) hit = Math.min(hit, segmentAabbTime(x, y, x + dx, y + dy, wall));
-    return { x: x + dx * hit, y: y + dy * hit };
-  });
-
-  if (!fullCircle) polygon.unshift({ x, y });
+    polygon.push({ x: x + dx * hit, y: y + dy * hit });
+  }
   return polygon;
 }
+
+// Shared by the player's peripheral sight and environmental light pools.
+export const radialVisibility = (origin, walls, range) => cast(origin, walls, range, 0, TAU);
 
 export function createVisibility(player, walls, origin = player) {
   const angle = player.angle ?? 0;
   return {
     forward: cast(origin, walls, forwardRange, angle - halfArc, 2 * halfArc),
-    peripheral: cast(player, walls, peripheralRadius, 0, TAU),
-    // Clip sprites to the lit shape, but also test their centers exactly.
+    peripheral: radialVisibility(player, walls, peripheralRadius),
+    // Clip lighting and sprites to the sight shape, but test sprite centers exactly.
     contains: point => playerCanSee(player, point, walls, origin, angle),
   };
 }
@@ -131,24 +137,4 @@ export function visibilityPath(...polygons) {
     path.closePath();
   }
   return path;
-}
-
-// The renderer draws a dim floor first; these gradients light only the visible floor.
-export function drawSightLight(ctx, path, { x, y }, view, { width, height }, peripheral = false) {
-  const range = peripheral ? peripheralRadius : forwardRange;
-  const gradient = ctx.createRadialGradient(x, y, peripheral ? 24 : clearRadius, x, y, range);
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    gradient.addColorStop(t, `rgba(93, 104, 127, ${0.14 * (1 - t * t * (3 - 2 * t))})`);
-  }
-  ctx.save();
-  ctx.clip(path);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(view.x, view.y, width, height);
-  ctx.restore();
-}
-
-export function drawAmbientShadow(ctx, view, { width, height }) {
-  ctx.fillStyle = shadow(shadowOpacity);
-  ctx.fillRect(view.x, view.y, width, height);
 }

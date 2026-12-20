@@ -62,7 +62,7 @@ export function startObjectiveInteraction(world, moving, type) {
   const target = !moving && objectiveInReach(world);
   if (!target || (type && target.type !== type)) return false;
   // An explicit interaction settles residual drift; the same timed hold then
-  // runs as when the player simply stops in the ring.
+  // runs as when the player simply stops in reach.
   const { player } = world;
   player.vx = player.vy = player.speed = 0;
   return true;
@@ -141,21 +141,66 @@ function drawMarker(ctx, { x, y, radius }, label, color, progress) {
   ctx.fillText(label, x, y);
 }
 
-export function drawMission(ctx, mission, reducedMotion) {
-  const { phase, objectives, completed, extraction, elapsed } = mission;
-  const unlocked = completed.size === objectives.length;
+function drawIntel(ctx, { x, y, progress, holdTime }, color) {
+  ctx.fillStyle = '#09121e';
+  ctx.fillRect(x - 6, y - 12, 12, 5);
   ctx.save();
-  drawMarker(ctx, extraction, unlocked ? 'EXTRACT' : 'LOCKED', unlocked ? '#86efac' : '#a1a1aa', 0);
-  if (phase === 'EXTRACT' && !reducedMotion) {
-    const cycle = elapsed % 1.25 / 1.25;
-    ctx.beginPath();
-    ctx.arc(extraction.x, extraction.y, extraction.radius + 3 + 14 * cycle, 0, TAU);
-    ctx.globalAlpha = 0.65 * (1 - cycle);
-    ctx.stroke();
+  ctx.shadowColor = '#38bdf8';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = color;
+  ctx.fillRect(x - 17, y - 8, 34, 18);
+  ctx.restore();
+  ctx.fillStyle = '#172d40';
+  ctx.fillRect(x - 15, y - 6, 30, 14);
+  ctx.fillStyle = '#bae6fd';
+  ctx.fillRect(x - 10, y - 3, 14, 3);
+  ctx.fillStyle = '#67e8f9';
+  ctx.fillRect(x + 8, y - 3, 3, 3);
+  ctx.fillStyle = '#42647b';
+  ctx.fillRect(x - 10, y + 3, 21, 2);
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = color;
+  ctx.fillText('INTEL', x, y - 14);
+  if (progress > 0) {
+    ctx.fillStyle = '#172d40';
+    ctx.fillRect(x - 20, y + 14, 40, 4);
+    ctx.fillStyle = color;
+    ctx.fillRect(x - 20, y + 14, 40 * Math.min(1, progress / holdTime), 4);
+  }
+}
+
+function drawExtraction(ctx, { x, y, radius }, unlocked, elapsed, reducedMotion) {
+  const width = radius * 1.5, height = radius * 0.9;
+  const left = x - width / 2, top = y - height / 2;
+  ctx.fillStyle = unlocked ? '#153729b3' : '#171d29b3';
+  ctx.fillRect(left, top, width, height);
+  ctx.fillStyle = unlocked ? '#86efac' : '#566171';
+  ctx.fillRect(left, top, 3, height);
+  ctx.fillRect(left + width - 3, top, 3, height);
+  if (unlocked && !reducedMotion) {
+    ctx.globalAlpha = 0.25 + 0.15 * Math.sin(elapsed * TAU / 1.25);
+    ctx.fillRect(left + 3, top + height - 3, width - 6, 3);
     ctx.globalAlpha = 1;
   }
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(unlocked ? 'EXTRACT' : 'LOCKED', x, y);
+}
+
+export function drawMission(ctx, mission, reducedMotion, visible) {
+  const { objectives, completed, extraction, elapsed } = mission;
+  const unlocked = completed.size === objectives.length;
+  ctx.save();
+  drawExtraction(ctx, extraction, unlocked, elapsed, reducedMotion);
   for (const objective of objectives) {
     if (!isAvailable(mission, objective)) continue;
+    if (objective.type === 'INTEL') {
+      if (visible(objective)) drawIntel(ctx, objective, objectiveColor(objective));
+      continue;
+    }
     const label = { SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[objective.type] ?? 'INTEL';
     drawMarker(ctx, objective, label, objectiveColor(objective), actionObjective(objective) ? 0 :
       objective.progress / objective.holdTime);
@@ -163,14 +208,14 @@ export function drawMission(ctx, mission, reducedMotion) {
   ctx.restore();
 }
 
-export function drawMissionBearing(ctx, world, view, { width, height }, hudHeight) {
+export function drawMissionBearing(ctx, world, view, { width, height }, hudHeight, visible) {
   const { mission, player } = world;
   if (missionEnded(mission) || (world.tutorial && !world.tutorial.extractionReady)) return;
   const extracting = mission.phase === 'EXTRACT';
   const target = extracting ? mission.extraction : currentObjective(world);
   if (!target) return;
   const { x: tx, y: ty } = worldToScreen(target, view);
-  if (tx >= 0 && tx <= width && ty >= 0 && ty <= height) return;
+  if (tx >= 0 && tx <= width && ty >= 0 && ty <= height && (target.type !== 'INTEL' || visible(target))) return;
 
   const angle = Math.atan2(target.y - player.y, target.x - player.x);
   const dx = Math.cos(angle);

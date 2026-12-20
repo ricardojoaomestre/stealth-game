@@ -31,6 +31,22 @@ export default {
     verticalDoor('executive-south', 427, lowerGate),
     verticalDoor('mainframe-access', 967, redGate, { locked: true, keyColor: 'RED' }),
   ],
+  lights: [
+    { id: 'west-lamp', x: 347, y: 378, radius: 136, isOn: true, shootable: true, switchId: 'west-switch' },
+    { id: 'executive-lamp', x: 642, y: 302, radius: 160, isOn: true, shootable: true, switchId: 'executive-switch' },
+    { id: 'office-lamp', x: 799, y: 468, radius: 146, isOn: true, shootable: true, switchId: 'office-switch' },
+    { id: 'south-lamp', x: 663, y: 665, radius: 138, isOn: true, shootable: true, switchId: 'south-switch' },
+    { id: 'secure-lamp', x: 1145, y: 468, radius: 173, isOn: true, shootable: true, switchId: 'secure-switch' },
+    { id: 'mainframe-lamp', x: 1329, y: 279, radius: 130, isOn: true, shootable: true, switchId: 'mainframe-switch' },
+  ],
+  lightSwitches: [
+    { id: 'west-switch', x: 267, y: 357, targetLightIds: ['west-lamp'] },
+    { id: 'executive-switch', x: 540, y: 259, targetLightIds: ['executive-lamp'] },
+    { id: 'office-switch', x: 702, y: 407, targetLightIds: ['office-lamp'] },
+    { id: 'south-switch', x: 605, y: 586, targetLightIds: ['south-lamp'] },
+    { id: 'secure-switch', x: 1074, y: 375, targetLightIds: ['secure-lamp'] },
+    { id: 'mainframe-switch', x: 1412, y: 271, targetLightIds: ['mainframe-lamp'] },
+  ],
   guards: [
     patrol(355, [[349, 351], [349, 670], [176, 670], [349, 670]]),
     patrol(370, [[480, 298], [755, 298], [755, 176], [490, 176]]),

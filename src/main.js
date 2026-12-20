@@ -1,28 +1,37 @@
-import { AIM, CQC, GUARD, INPUT, LOOP } from './config.js';
-import { cameraView, resizeCamera, updateCamera } from './core/camera.js';
+import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LOOP, MOVEMENT } from './config.js';
+import { cameraView, resizeCamera, updateCamera, updateCameraShake } from './core/camera.js';
 import { createInput } from './core/input.js';
-import { TAU } from './core/math.js';
+import { segmentAabbTime, TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
 import { updateRipples } from './systems/acoustics.js';
 import { createGameAudio } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { drawDoors, drawKeycards, interactDoor, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
+import {
+  barrelRecoil, consumeHitstop, drawFloorJuice, drawImpactJuice, drawLkpGhost, muzzleDistance,
+  updateJuice, updateKnockbacks,
+} from './systems/juiceSystem.js';
 import { createLevelManager } from './systems/levelManager.js';
+import {
+  createLightmap, drawEntityShadow, drawLightFixtures, guardDetectionRange, updateConcealment, updateLightSparks,
+} from './systems/lightingSystem.js';
 import { drawMission, drawMissionBearing, missionEnded, startObjectiveInteraction, updateMission } from './systems/missionSystem.js';
 import {
-  drawTargets, fireShot, isLocked, reload, resolveAim, tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
+  drawTargets, dropBody, environmentalAction, fireShot, interactEnvironment, isLocked, reload, resolveAim,
+  tryTakedown, updateBullets, updateCqcCandidate, updatePlayer,
 } from './systems/playerSystem.js';
 import {
   drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, startSabotage, updateSecurity,
 } from './systems/securitySystem.js';
 import { drawTutorialMarker, tutorialPrompt, updateTutorial } from './systems/tutorialSystem.js';
-import { createVisibility, drawAmbientShadow, drawPeekSightline, drawSightLight, visibilityPath } from './systems/visibilitySystem.js';
+import { createVisibility, drawPeekSightline, visibilityPath } from './systems/visibilitySystem.js';
 import { createHud } from './ui/hud.js';
 
 const canvas = document.querySelector('#game');
 const hudArea = document.querySelector('.hud-area');
 const ctx = canvas.getContext('2d');
+const lightmap = createLightmap(document);
 const audio = createGameAudio();
 const hud = createHud(document, { audio });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -74,6 +83,7 @@ function resize() {
   const pixelHeight = Math.round(height * dpr);
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+  lightmap.resize(width, height);
   if (width === viewport.width && height === viewport.height) return;
   resizeCamera(world.camera, viewport, { width, height });
   Object.assign(viewport, { width, height });
@@ -95,6 +105,12 @@ hud.bind(input.enqueue, {
 showLevel(false);
 
 function tick(now, dt) {
+  updateJuice(world, dt);
+  if (consumeHitstop(world, dt)) {
+    updateCameraShake(world.camera, dt);
+    return;
+  }
+
   const movement = input.getMovement();
   const moving = movement.tilt > 0;
   for (const action of input.drainActions()) {
@@ -123,15 +139,30 @@ function tick(now, dt) {
       case 'takedown':
         tryTakedown(world);
         break;
+      case 'peek':
+        if (world.player.draggedBody) dropBody(world);
+        break;
       case 'interact':
-        if (!startSabotage(world) && !interactDoor(world) && !startObjectiveInteraction(world, moving)) tryTakedown(world);
+        if (!interactEnvironment(world) && !startSabotage(world) && !interactDoor(world) &&
+            !startObjectiveInteraction(world, moving)) tryTakedown(world);
+        break;
+      case 'dragBody':
+        interactEnvironment(world, 'DRAG');
+        break;
+      case 'dropBody':
+        interactEnvironment(world, 'DROP');
+        break;
+      case 'lightSwitch':
+        interactEnvironment(world, 'SWITCH LIGHT');
         break;
       case 'open':
         if (!interactDoor(world)) startObjectiveInteraction(world, moving, 'INTEL');
         break;
       case 'objective':
+        if (!environmentalAction(world) || !interactDoor(world)) startObjectiveInteraction(world, moving);
+        break;
       case 'hack':
-        startObjectiveInteraction(world, moving, action.type === 'hack' ? 'SABOTAGE' : undefined);
+        startObjectiveInteraction(world, moving, 'SABOTAGE');
         break;
       case 'sabotage':
         startSabotage(world);
@@ -150,9 +181,20 @@ function tick(now, dt) {
 
   if (missionEnded(world.mission)) return;
   const aiming = input.isAiming();
+  const peeking = input.isPeeking();
   const { x, y } = world.player;
-  updatePlayer(world, { movement, aiming, aim: input.getAim(now), view }, dt);
+  updatePlayer(world, { movement, aiming, peeking, aim: input.getAim(now), view }, dt);
+  if (world.juice.hitstopTimer > 0) {
+    updateCameraShake(world.camera, dt);
+    return;
+  }
+  updateLightSparks(world, dt);
   updateBullets(world, dt);
+  if (world.juice.hitstopTimer > 0) {
+    updateCameraShake(world.camera, dt);
+    return;
+  }
+  updateKnockbacks(world, dt);
   updateDistractions(world, dt);
   updateSecurity(world, dt);
   updateGuards(world, dt);
@@ -160,7 +202,7 @@ function tick(now, dt) {
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   const cameraAiming = aiming && !world.player.lunge;
-  const peek = input.isPeeking() ? world.peekCandidate : null;
+  const peek = peeking ? world.peekCandidate : null;
   updateCamera(world.camera, world.player, viewport, cameraAiming, dt, peek, solidObstacles(world));
   updateTutorial(world, {
     peeking: !!peek,
@@ -169,6 +211,7 @@ function tick(now, dt) {
     distance: Math.hypot(world.player.x - x, world.player.y - y),
   });
   updateMission(world, dt, moving);
+  updateConcealment(world);
   if (missionEnded(world.mission)) {
     levels.recordCompletion();
     hud.updateSelector(levels);
@@ -215,9 +258,34 @@ function drawGrid({ x, y }, { width, height }) {
     ctx.moveTo(x, gy);
     ctx.lineTo(x + width, gy);
   }
-  ctx.strokeStyle = '#202027';
+  ctx.strokeStyle = '#303844';
   ctx.lineWidth = 1;
   ctx.stroke();
+}
+
+function drawWallShadows(walls) {
+  ctx.beginPath();
+  for (const { x, y, w, h } of walls) ctx.rect(x + 5, y + 7, w, h);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fill();
+}
+
+function drawWalls(walls, observer, visible) {
+  for (const { x, y, w, h, opensAfter } of walls) {
+    // Sample just outside the wall: the solid face itself blocks the sight ray.
+    const seen = visible({
+      x: Math.max(x - 1, Math.min(x + w + 1, observer.x)),
+      y: Math.max(y - 1, Math.min(y + h + 1, observer.y)),
+    });
+    ctx.fillStyle = seen ? '#10131a' : '#090b11';
+    ctx.fillRect(x + 2, y + 3, w, h);
+    ctx.fillStyle = seen ? (opensAfter ? '#413324' : '#1e222d') : '#10131c';
+    ctx.fillRect(x, y, w, h);
+    if (!seen) continue;
+    ctx.fillStyle = opensAfter ? '#806a48' : '#343c4b';
+    ctx.fillRect(x, y, w, 2);
+    ctx.fillRect(x, y + 2, 1, h - 2);
+  }
 }
 
 const guardConeColor = guard => guard.state === 'ALERT' ? '#ef444440' :
@@ -225,15 +293,29 @@ const guardConeColor = guard => guard.state === 'ALERT' ? '#ef444440' :
 
 function drawGuard(guard, world) {
   const stunned = guard.stun > 0 || world.player.lunge?.guard === guard;
+  const flashing = guard.hitFlashTimer > 0;
   const alert = guard.state === 'ALERT';
   const suspicious = guard.state === 'SUSPICIOUS';
   const color = stunned ? '#c084fc' : alert ? '#ef4444' : suspicious ? '#fde047' : '#facc15';
   ctx.save();
   ctx.translate(guard.x, guard.y);
   ctx.rotate(guard.angle);
-  ring(0, 0, GUARD.radius, '#0f0f12', 2, color);
-  ctx.fillStyle = '#18181b';
-  ctx.fillRect(4, -2, 9, 4);
+  ctx.beginPath();
+  ctx.roundRect(-12, -15, 24, 30, 6);
+  ctx.fillStyle = flashing ? '#fff' : '#16161d';
+  ctx.fill();
+  if (flashing) {
+    ctx.restore();
+    return;
+  }
+  ctx.beginPath();
+  ctx.roundRect(-10, -13, 20, 26, 5);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.fillStyle = '#25202b';
+  ctx.fillRect(4, -9, 6, 18);
+  ctx.fillStyle = '#fff3bd';
+  ctx.fillRect(9, -6, 2, 12);
   if (guard.rank === 'LIEUTENANT') {
     ctx.fillStyle = KEY_COLORS.RED;
     ctx.fillRect(-10, -5, 5, 10);
@@ -261,46 +343,117 @@ function drawGuard(guard, world) {
   }
 }
 
-function drawBody({ x, y, angle, lethal }) {
+function drawBody({ x, y, angle, lethal, isInShadow, dragMark, hitFlashTimer }) {
+  if (dragMark) {
+    ctx.save();
+    ctx.translate(dragMark.x, dragMark.y);
+    ctx.rotate(dragMark.angle);
+    ctx.globalAlpha = 0.6 * dragMark.life / BODY_DRAG.markDuration;
+    ctx.strokeStyle = '#59677b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (const offset of [-4, 4]) {
+      ctx.moveTo(-26, offset);
+      ctx.lineTo(-8, offset);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.beginPath();
   ctx.ellipse(0, 0, GUARD.radius + 3, 8, 0, 0, TAU);
-  ctx.fillStyle = lethal ? '#7f4b51' : '#756987';
+  const flashing = hitFlashTimer > 0;
+  ctx.fillStyle = flashing ? '#fff' : isInShadow ? '#414858' : lethal ? '#7f4b51' : '#756987';
   ctx.fill();
-  ctx.strokeStyle = '#17171b';
+  ctx.strokeStyle = flashing ? '#fff' : '#17171b';
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
 }
 
-function drawPlayer(player, showCone) {
+function drawPlayerAim(player, showCone, walls, recoil) {
+  const locked = isLocked(player);
+  const laserRange = player.radius + (showCone ? 42 : 22);
+  const targetX = player.x + laserRange * Math.cos(player.angle);
+  const targetY = player.y + laserRange * Math.sin(player.angle);
+  let travel = 1;
+  for (const wall of walls) travel = Math.min(travel, segmentAabbTime(player.x, player.y, targetX, targetY, wall));
+  const dot = laserRange * travel - 2;
+
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
   if (showCone) {
-    const locked = isLocked(player);
     const arc = AIM.coneMin + AIM.coneUnfocused * (1 - player.focus) + player.bloom;
     wedge(0, 0, AIM.coneRange, 0, arc, locked ? 'rgba(74, 222, 128, 0.22)' : 'rgba(56, 189, 248, 0.14)');
-
-    ctx.beginPath();
-    for (const edge of [-arc, arc]) {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(edge) * AIM.coneRange, Math.sin(edge) * AIM.coneRange);
-    }
-    ctx.strokeStyle = locked ? 'rgba(74, 222, 128, 0.7)' : 'rgba(56, 189, 248, 0.4)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
   }
-  ring(0, 0, player.radius, null, 0, '#3b82f6');
-  ctx.fillStyle = '#e4e4e7';
-  ctx.fillRect(player.radius - 2, -3, 10, 6);
-  if (player.suppressed) {
-    ctx.fillStyle = '#16a34a';
-    ctx.fillRect(player.radius + 8, -4, 12, 8);
+  const muzzle = muzzleDistance(player) - recoil;
+  if (dot > muzzle) {
+    ctx.fillStyle = locked ? '#86efac66' : '#fb718566';
+    ctx.fillRect(muzzle, -0.5, dot - muzzle, 1);
+    ctx.fillStyle = locked ? '#bbf7d0' : '#fda4af';
+    ctx.fillRect(dot - 1.5, -1.5, 3, 3);
   }
   ctx.restore();
+}
+
+function traceChevron(ctx, r) {
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.lineTo(-r * 0.34, -r * 0.8);
+  ctx.quadraticCurveTo(-r * 0.55, -r * 0.92, -r * 0.72, -r * 0.72);
+  ctx.lineTo(-r * 0.42, 0);
+  ctx.lineTo(-r * 0.72, r * 0.72);
+  ctx.quadraticCurveTo(-r * 0.55, r * 0.92, -r * 0.34, r * 0.8);
+  ctx.closePath();
+}
+
+function drawPlayer(player, recoil, reducedMotion) {
+  const { x, y, angle, radius: r, isInShadow, vx, vy, speed } = player;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.save();
+  if (!reducedMotion && speed > 0) {
+    // Scale along actual travel, even when the player aims across their strafe.
+    const heading = Math.atan2(vy, vx);
+    const stretch = JUICE.stretch * Math.min(speed / MOVEMENT.maxRunSpeed, 1);
+    ctx.rotate(heading);
+    ctx.scale(1 + stretch, 1 / (1 + stretch));
+    ctx.rotate(angle - heading);
+  } else ctx.rotate(angle);
+  traceChevron(ctx, r);
+  ctx.fillStyle = isInShadow ? '#405d87' : '#3b82f6';
+  ctx.fill();
+  ctx.strokeStyle = '#101827';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.35, -r * 0.65);
+  ctx.lineTo(r * 0.48, 0);
+  ctx.lineTo(-r * 0.35, r * 0.65);
+  ctx.strokeStyle = isInShadow ? '#9eb6d5' : '#fef3c7';
+  ctx.stroke();
+  ctx.restore();
+  ctx.rotate(angle);
+  ctx.fillStyle = player.suppressed ? '#86efac' : '#dbeafe';
+  ctx.fillRect(r * 0.66 - recoil, -1.5, muzzleDistance(player) - r * 0.66, 3);
+  ctx.restore();
+}
+
+function drawLockBrackets({ x, y }, size, locked) {
+  const corner = size * 0.38;
+  ctx.beginPath();
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    ctx.moveTo(x + sx * (size - corner), y + sy * size);
+    ctx.lineTo(x + sx * size, y + sy * size);
+    ctx.lineTo(x + sx * size, y + sy * (size - corner));
+  }
+  ctx.strokeStyle = locked ? '#4ade80' : '#fbbf24';
+  ctx.lineWidth = locked ? 2.5 : 1.5;
+  ctx.stroke();
 }
 
 function drawStick(stick, color, r, threshold, highlight) {
@@ -318,48 +471,55 @@ function drawStick(stick, color, r, threshold, highlight) {
 function render(now) {
   const { width, height } = viewport;
   if (!width || !height) return;
-  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, camera, tutorial } = world;
+  const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, camera, tutorial, juice } = world;
+  const recoil = barrelRecoil(juice);
   const origin = { x: player.x + camera.peekX, y: player.y + camera.peekY };
   const obstacles = solidObstacles(world);
   const { forward, peripheral, contains } = createVisibility(player, obstacles, origin);
   const sight = visibilityPath(forward, peripheral);
+  const visibleGuards = guards.filter(contains);
   const training = tutorial && !missionEnded(mission) ? tutorialPrompt(world, input.usingTouch) : null;
   const aiming = input.isAiming();
   view = cameraView(camera, motion.matches);
   const worldViewport = { width: width / view.zoom, height: height / view.zoom };
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-  ctx.fillStyle = '#0f0f12';
+  ctx.fillStyle = '#080a11';
   ctx.fillRect(0, 0, width, height);
 
   ctx.save();
   ctx.scale(view.zoom, view.zoom);
   ctx.translate(-view.x, -view.y);
-  ctx.fillStyle = '#19191f';
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h);
+  ctx.clip();
+  ctx.fillStyle = '#242a34';
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   drawGrid(view, worldViewport);
-  drawAmbientShadow(ctx, view, worldViewport);
-  drawSightLight(ctx, visibilityPath(forward), origin, view, worldViewport);
-  drawSightLight(ctx, visibilityPath(peripheral), player, view, worldViewport, true);
-  for (const wall of walls) {
-    const lit = contains({ x: Math.max(wall.x - 1, Math.min(wall.x + wall.w + 1, player.x)),
-      y: Math.max(wall.y - 1, Math.min(wall.y + wall.h + 1, player.y)) });
-    ctx.fillStyle = wall.opensAfter ? '#413324' : lit ? '#292b34' : '#1a1b22';
-    ctx.strokeStyle = wall.opensAfter ? '#a48654' : lit ? '#575b6c' : '#373a47';
-    ctx.lineWidth = 2;
-    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
-    ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
-  }
+  drawWallShadows(obstacles);
+  ctx.restore();
+  lightmap.draw(ctx, world.lights, obstacles, { sight, forward, player }, view, viewport);
+
+  ctx.save();
+  ctx.clip(sight);
+  drawEntityShadow(ctx, player, world.lights, obstacles, player.radius);
+  for (const guard of visibleGuards) drawEntityShadow(ctx, guard, world.lights, obstacles, GUARD.radius);
+  ctx.restore();
+
+  // The ghost is a remembered position and remains visible after rounding cover.
+  drawLkpGhost(ctx, juice.lkpGhost, player.radius, traceChevron, motion.matches);
+  drawWalls(walls, origin, contains);
   drawDoors(ctx, world.doors, motion.matches);
-  if (!tutorial || tutorial.extractionReady) drawMission(ctx, mission, motion.matches);
+  if (!tutorial || tutorial.extractionReady) drawMission(ctx, mission, motion.matches, contains);
   if (training) drawTutorialMarker(ctx, training);
 
   ctx.save();
   ctx.clip(sight);
+  drawFloorJuice(ctx, juice, motion.matches, contains);
   drawSecurityCones(ctx, world, contains);
-  const visibleGuards = guards.filter(contains);
   for (const guard of visibleGuards) {
     if (guard.stun === 0 && player.lunge?.guard !== guard) {
-      drawVisionCone(ctx, guard, obstacles, guard.visionRange ?? GUARD.visionRange, guardVisionHalfArc(world, guard), guardConeColor(guard));
+      drawVisionCone(ctx, guard, obstacles, guardDetectionRange(guard, player), guardVisionHalfArc(world, guard), guardConeColor(guard));
     }
     if (canTakedown(guard) && player.lunge?.guard !== guard) {
       const active = guard === cqcCandidate;
@@ -373,28 +533,30 @@ function render(now) {
     ring(wave.x, wave.y, wave.radius, wave.color, 2);
   }
   ctx.globalAlpha = 1;
+  drawPlayerAim(player, aiming && !cqcCandidate && !player.lunge, obstacles, recoil);
   for (const body of bodies) if (contains(body)) drawBody(body);
   drawKeycards(ctx, world.keycards, contains);
   drawSecurityDevices(ctx, world, motion.matches, contains);
   drawTargets(ctx, targets, contains);
+  drawLightFixtures(ctx, world, contains, motion.matches);
   for (const guard of visibleGuards) drawGuard(guard, world);
   const target = world.aimTarget;
   if (aiming && target && contains(target) && !target.disabled && !target.destroyed && !cqcCandidate && !player.lunge &&
       (guards.includes(target) || world.security.cameras.includes(target) || targets.includes(target))) {
-    const locked = isLocked(player);
-    ring(target.x, target.y, 44 - player.focus * 24, locked ? '#4ade80' : '#fbbf24', locked ? 2.5 : 1.5);
+    drawLockBrackets(target, 44 - player.focus * 24, isLocked(player));
   }
   for (const bullet of bullets) {
     if (contains(bullet)) ring(bullet.x, bullet.y, bullet.lethal ? 3.5 : 2.5, null, 0, '#fef08a');
   }
+  drawImpactJuice(ctx, juice);
   if (!missionEnded(mission)) drawDistractions(ctx, world, input.getAim(now), view, contains);
   ctx.restore();
 
-  drawPlayer(player, aiming && !cqcCandidate && !player.lunge);
+  drawPlayer(player, recoil, motion.matches);
   drawPeekSightline(ctx, player, origin);
   ctx.restore();
 
-  drawMissionBearing(ctx, world, view, viewport, hud.height());
+  drawMissionBearing(ctx, world, view, viewport, hud.height(), contains);
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {

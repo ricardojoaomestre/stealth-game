@@ -157,18 +157,22 @@ describe('playfield input', () => {
     }
   });
 
-  it('holds E to peek without enqueuing a takedown or latching through blur', () => {
+  it('queues peek once for a body drop even if the hold ends before the next tick', () => {
     const key = { code: 'KeyE' };
     dispatch(window, 'keydown', key);
     dispatch(window, 'keydown', { ...key, repeat: true });
     expect(input.isPeeking()).toBe(true);
-    expect(input.drainActions()).toEqual([]);
     dispatch(window, 'keyup', key);
     expect(input.isPeeking()).toBe(false);
+    expect(input.drainActions()).toEqual([{ type: 'peek' }]);
     input.setPeekHeld(true);
     expect(input.isPeeking()).toBe(true);
+    input.setPeekHeld(false);
+    expect(input.drainActions()).toEqual([{ type: 'peek' }]);
+    input.setPeekHeld(true);
     dispatch(window, 'blur', {});
     expect(input.isPeeking()).toBe(false);
+    expect(input.drainActions()).toEqual([]);
   });
 
   it('records whether aim was held when firing, including releases before the next tick', () => {

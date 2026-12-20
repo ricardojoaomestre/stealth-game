@@ -1,4 +1,4 @@
-import { AIM, CQC, GUARD, INPUT, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
+import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LIGHTING, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
 import { addTrauma, screenToWorld } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
@@ -8,6 +8,8 @@ import { emitSound, updateFootsteps } from './acoustics.js';
 import { dropKeycard, solidObstacles } from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
+import { flashHit, hitstop, knockBack, shotJuice, sparkImpact, updateRunDust } from './juiceSystem.js';
+import { flipLightSwitch, lightSwitchCandidate, shatterLight } from './lightingSystem.js';
 import { disableCamera } from './securitySystem.js';
 import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
@@ -72,13 +74,13 @@ export function resolveAim(world, input, view, aiming = false) {
   };
 }
 
-function movePlayer(world, movement, aiming, dt) {
-  const { player } = world;
+function movePlayer(player, walls, movement, aiming, dt) {
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
     MOVEMENT.maxRunSpeed * (tilt || 1),
     silent ? MOVEMENT.defaultWalkSpeed : Infinity,
     aiming ? MOVEMENT.defaultWalkSpeed * MOVEMENT.aimWalkScale : Infinity,
+    player.draggedBody ? BODY_DRAG.speed : Infinity,
   );
   // Use lighter drag under input so the lower thrust can still reach the sprint cap.
   const friction = Math.exp(-(tilt ? MOVEMENT.driveFriction : MOVEMENT.friction) * dt);
@@ -92,9 +94,77 @@ function movePlayer(world, movement, aiming, dt) {
     player.vx *= scale;
     player.vy *= scale;
   }
-  moveCircle(player, solidObstacles(world), dt);
+  moveCircle(player, walls, dt);
   // The cap is exact; repeated diagonal normalization can otherwise exceed it by an ulp.
   player.speed = Math.min(cap, Math.hypot(player.vx, player.vy));
+}
+
+function bodyCandidate(world) {
+  const { player } = world;
+  const walls = solidObstacles(world);
+  let best = null, nearest = BODY_DRAG.reach;
+  for (const body of world.bodies ?? []) {
+    const distance = Math.hypot(player.x - body.x, player.y - body.y);
+    if (distance > nearest || !hasLineOfSight(player.x, player.y, body.x, body.y, walls)) continue;
+    best = body;
+    nearest = distance;
+  }
+  return best;
+}
+
+export function environmentalAction(world) {
+  const { player } = world;
+  if (player.lunge) return null;
+  if (player.draggedBody) return { kind: 'DROP', target: player.draggedBody };
+  const body = bodyCandidate(world);
+  const control = lightSwitchCandidate(world);
+  if (control && (!body || Math.hypot(control.x - player.x, control.y - player.y) <
+      Math.hypot(body.x - player.x, body.y - player.y))) return { kind: 'SWITCH LIGHT', target: control };
+  return body ? { kind: 'DRAG', target: body } : null;
+}
+
+export function dropBody({ player }) {
+  player.draggedBody = null;
+}
+
+export function interactEnvironment(world, expectedKind) {
+  const action = environmentalAction(world);
+  if (!action || (expectedKind && action.kind !== expectedKind)) return false;
+  if (action.kind === 'SWITCH LIGHT') return flipLightSwitch(world, action.target);
+  const { player } = world;
+  if (action.kind === 'DROP') {
+    dropBody(world);
+  } else {
+    const body = action.target;
+    body.knockback = null;
+    player.draggedBody = body;
+    player.dragAngle = body.x === player.x && body.y === player.y ? player.angle :
+      Math.atan2(player.y - body.y, player.x - body.x);
+  }
+  return true;
+}
+
+function updateDraggedBody(world, walls, dt, previousX, previousY) {
+  const { player } = world;
+  const body = player.draggedBody;
+  if (!body) return;
+  const blend = damp(BODY_DRAG.followRate, dt);
+  if (player.speed > 1) player.dragAngle = lerpAngle(player.dragAngle, Math.atan2(player.vy, player.vx), blend);
+  const { x, y } = body;
+  const nextX = x + player.x - previousX + (previousX - Math.cos(player.dragAngle) * BODY_DRAG.offset - x) * blend;
+  const nextY = y + player.y - previousY + (previousY - Math.sin(player.dragAngle) * BODY_DRAG.offset - y) * blend;
+  // Keep the body on its own side of a wall even if the player cuts a corner.
+  const drag = { x, y, radius: BODY_DRAG.radius, vx: (nextX - x) / dt, vy: (nextY - y) / dt };
+  moveCircle(drag, walls, dt);
+  if (isCirclePathClear(x, y, drag.x, drag.y, BODY_DRAG.radius, walls)) {
+    body.x = drag.x;
+    body.y = drag.y;
+  }
+  if (Math.hypot(body.x - x, body.y - y) > 0.1) {
+    body.angle = lerpAngle(body.angle, player.dragAngle, blend);
+    body.dragMark = { x: body.x, y: body.y, angle: Math.atan2(body.y - y, body.x - x), life: BODY_DRAG.markDuration };
+  }
+  if (Math.hypot(body.x - player.x, body.y - player.y) > BODY_DRAG.maxSeparation) dropBody(world);
 }
 
 function cqcOpportunity(world) {
@@ -128,6 +198,7 @@ export function updateCqcCandidate(world) {
 export function tryTakedown(world) {
   const opportunity = cqcOpportunity(world);
   if (!opportunity) return false;
+  dropBody(world);
   const { player } = world;
   player.lunge = { ...opportunity, startX: player.x, startY: player.y, elapsed: 0 };
   player.vx = player.vy = player.speed = player.focus = 0;
@@ -138,7 +209,7 @@ export function tryTakedown(world) {
 }
 
 function updateLunge(world, dt) {
-  const { player, guards, camera } = world;
+  const { player, guards } = world;
   const lunge = player.lunge;
   const index = guards.indexOf(lunge.guard);
   if (index === -1) {
@@ -152,9 +223,11 @@ function updateLunge(world, dt) {
   player.y = lunge.startY + (lunge.y - lunge.startY) * ease;
   player.angle = lerpAngle(player.angle, lunge.guard.angle, damp(AIM.turnSpeed, dt));
   if (progress === 1) {
-    leaveBody(world, index, false);
+    const body = leaveBody(world, index, false);
+    flashHit(body);
+    knockBack(body, body.angle, JUICE.cqcKnockbackSpeed);
     player.lunge = null;
-    addTrauma(camera, CQC.trauma);
+    hitstop(world, CQC.trauma);
     world.audio?.playTakedown();
   }
 }
@@ -163,14 +236,20 @@ export function updatePlayer(world, controls, dt) {
   const { player } = world;
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
   player.bloom = Math.max(0, player.bloom - WEAPON.bloomDecay * dt);
+  for (const body of world.bodies ?? []) {
+    if (body.dragMark && (body.dragMark.life -= dt) <= 0) body.dragMark = null;
+  }
   if (player.lunge) {
     world.peekCandidate = null;
     updateLunge(world, dt);
     return;
   }
 
-  const { movement, aiming, aim, view } = controls;
-  movePlayer(world, movement, aiming, dt);
+  const { movement, aiming, aim, view, peeking } = controls;
+  if (peeking && player.draggedBody) dropBody(world);
+  const walls = solidObstacles(world);
+  const { x, y } = player;
+  movePlayer(player, walls, movement, aiming, dt);
   const focusRate = player.speed < AIM.stationarySpeed ? AIM.stationaryRate : AIM.movingRate;
   player.focus = clamp(player.focus + (aiming ? focusRate : -AIM.decay) * dt, 0, 1);
   const directed = aiming || (!movement.tilt && aim.kind === 'pointer');
@@ -178,10 +257,13 @@ export function updatePlayer(world, controls, dt) {
   const walking = movement.tilt > 0.1 && (!resolved || (aim.kind === 'auto' && !resolved.target));
   const angle = walking ? Math.atan2(movement.y, movement.x) : resolved?.angle ?? player.angle;
   const stickTurn = INPUT.minAimTurnScale + (1 - INPUT.minAimTurnScale) * (aim.strength ?? 1);
-  player.angle = lerpAngle(player.angle, angle, damp(AIM.turnSpeed * (walking ? 0.75 : stickTurn), dt));
+  const turn = AIM.turnSpeed * (walking ? 0.75 : stickTurn) * (player.draggedBody ? BODY_DRAG.turnScale : 1);
+  player.angle = lerpAngle(player.angle, angle, damp(turn, dt));
+  updateDraggedBody(world, walls, dt, x, y);
   world.aimTarget = resolved?.target ?? null;
-  world.peekCandidate = cornerPeek(player, solidObstacles(world));
+  world.peekCandidate = cornerPeek(player, walls);
   updateFootsteps(world, dt);
+  updateRunDust(world, player.x - x, player.y - y);
 }
 
 export function canReload({ player, tutorial }) {
@@ -203,6 +285,7 @@ export function reload(world) {
 
 export function fireShot(world, angle, random = Math.random) {
   const { player, bullets, camera } = world;
+  if (player.draggedBody) dropBody(world);
   if (player.fireCooldown > 0 || player.lunge) return;
   if (player.ammo === 0) {
     player.fireCooldown = WEAPON.dryCooldown;
@@ -236,6 +319,7 @@ export function fireShot(world, angle, random = Math.random) {
   player.fireCooldown = profile.cooldown;
   player.focus = 0;
   player.bloom = Math.min(WEAPON.maxBloom, player.bloom + profile.bloom);
+  shotJuice(world, angle, shotAngle);
   addTrauma(camera, profile.trauma);
   const sound = player.suppressed ? 'suppressed' : 'loud';
   emitSound(world, player.x, player.y, profile.sound, sound);
@@ -246,26 +330,48 @@ export function fireShot(world, angle, random = Math.random) {
 function leaveBody(world, index, lethal) {
   const [guard] = world.guards.splice(index, 1);
   const { x, y, angle } = guard;
-  (world.bodies ??= []).push({ x, y, angle, lethal });
+  const body = { x, y, angle, lethal };
+  (world.bodies ??= []).push(body);
   dropKeycard(world, guard);
   if (world.mission) {
     if (lethal) world.mission.metrics.kills++;
     else world.mission.metrics.takedowns++;
   }
+  return body;
+}
+
+const stopsOnImpact = kind => kind === 'guard' || kind === 'camera' || kind === 'bullseye';
+
+function wallSparkAngle(wall, x, y, back) {
+  let distance = Infinity, normal = back;
+  for (const [gap, angle] of [
+    [x - wall.x, Math.PI], [wall.x + wall.w - x, 0],
+    [y - wall.y, -Math.PI / 2], [wall.y + wall.h - y, Math.PI / 2],
+  ]) {
+    if (gap < distance) [distance, normal] = [gap, angle];
+  }
+  return lerpAngle(normal, back, 0.4);
 }
 
 function advanceBullet(world, bullet, walls, step, onTargetHit) {
   const { guards } = world;
   const x = bullet.x + bullet.vx * step, y = bullet.y + bullet.vy * step;
-  let impact = Infinity;
+  let impact = Infinity, hit, kind;
   for (const wall of walls) {
-    impact = Math.min(impact, segmentAabbTime(bullet.x, bullet.y, x, y, wall));
+    const t = segmentAabbTime(bullet.x, bullet.y, x, y, wall);
+    if (t < impact) {
+      hit = wall;
+      kind = 'surface';
+      impact = t;
+    }
   }
 
-  let hit, kind;
   const consider = (target, radius, type) => {
     const t = segmentCircleTime(bullet.x, bullet.y, x, y, target.x, target.y, radius);
     if (t < impact) {
+      // The bulb's generous hit area must not stick through a solid wall.
+      if (type === 'light' && !hasLineOfSight(bullet.x + (x - bullet.x) * t,
+        bullet.y + (y - bullet.y) * t, target.x, target.y, walls)) return;
       hit = target;
       kind = type;
       impact = t;
@@ -278,6 +384,25 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
   for (const target of world.targets ?? []) {
     if (!target.destroyed) consider(target, target.radius, 'bullseye');
   }
+  for (const light of world.lights ?? []) {
+    if (light.isOn && light.shootable) consider(light, LIGHTING.bulbHitRadius, 'light');
+  }
+
+  if (!kind) {
+    bullet.x = x;
+    bullet.y = y;
+    return null;
+  }
+  const impactX = bullet.x + (x - bullet.x) * impact, impactY = bullet.y + (y - bullet.y) * impact;
+  const direction = Math.atan2(bullet.vy, bullet.vx);
+  if (stopsOnImpact(kind)) {
+    hitstop(world);
+    flashHit(hit);
+  }
+  if (kind === 'surface' || kind === 'camera') {
+    const back = direction + Math.PI;
+    sparkImpact(world, impactX, impactY, kind === 'surface' ? wallSparkAngle(hit, impactX, impactY, back) : back, kind === 'surface');
+  }
 
   // Use the target center so the edge of a hitbox cannot extend lethal range.
   const origin = bullet.origin ?? world.player;
@@ -289,24 +414,28 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
     onTargetHit?.();
   } else if (kind === 'camera' && hit.shootable !== false && withinDamageRange(hit)) {
     disableCamera(world, hit);
+  } else if (kind === 'light') {
+    shatterLight(world, hit);
   } else if (kind === 'guard' && hit.shootable !== false) {
     const guard = hit;
     if (bullet.lethal && withinDamageRange(guard)) {
-      leaveBody(world, guards.indexOf(guard), true);
+      const body = leaveBody(world, guards.indexOf(guard), true);
+      flashHit(body);
+      knockBack(body, direction);
     } else {
+      knockBack(guard, direction);
       guard.stun = GUARD.grazeStun;
       guard.seesPlayer = false;
+      guard.lastPlayerSight = null;
       guard.alarmRun = null;
       alertGuard(world, guard, origin, 'loud', { redirect: true });
       rememberPlayerPosition(world, origin);
       recordDetection(world, guard);
     }
-  } else if (impact !== Infinity) {
-    emitSound(world, bullet.x + (x - bullet.x) * impact, bullet.y + (y - bullet.y) * impact, SOUND.impact, 'impact');
+  } else {
+    emitSound(world, impactX, impactY, SOUND.impact, 'impact');
   }
-  bullet.x = x;
-  bullet.y = y;
-  return impact !== Infinity;
+  return kind;
 }
 
 export function updateBullets(world, dt, onTargetHit) {
@@ -317,7 +446,7 @@ export function updateBullets(world, dt, onTargetHit) {
     const speed = Math.hypot(bullet.vx, bullet.vy);
     bullet.traveled ??= 0;
     let remaining = Math.min(dt, bullet.life, (WEAPON.maxRange - bullet.traveled) / speed);
-    let hit = false;
+    let hit = null;
     // Split the sweep at the falloff edge so results don't depend on frame size.
     while (remaining > 1e-9 && !hit) {
       if (bullet.traveled >= WEAPON.falloffStart && !bullet.drifted) {
@@ -334,14 +463,17 @@ export function updateBullets(world, dt, onTargetHit) {
       remaining -= step;
     }
     if (hit || bullet.life <= 1e-9 || bullet.traveled >= WEAPON.maxRange - 1e-9) bullets.splice(i, 1);
+    if (stopsOnImpact(hit)) return;
   }
 }
 
 export function drawTargets(ctx, targets, isVisible) {
   for (const target of targets) {
-    if (target.destroyed || !isVisible(target)) continue;
+    const flashing = target.hitFlashTimer > 0;
+    if ((target.destroyed && !flashing) || !isVisible(target)) continue;
     const { x, y, radius } = target;
-    for (const [scale, color] of [[1, '#fff'], [0.84, '#dc2626'], [0.62, '#fff'], [0.41, '#dc2626'], [0.2, '#fff']]) {
+    const rings = flashing ? [[1, '#fff']] : [[1, '#fff'], [0.84, '#dc2626'], [0.62, '#fff'], [0.41, '#dc2626'], [0.2, '#fff']];
+    for (const [scale, color] of rings) {
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(x, y, radius * scale, 0, TAU);

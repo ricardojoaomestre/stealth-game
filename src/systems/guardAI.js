@@ -1,4 +1,4 @@
-import { AIM, CQC, GUARD, SECURITY, SOUND } from '../config.js';
+import { AIM, CQC, GUARD, LIGHTING, SECURITY, SOUND } from '../config.js';
 import { angleDiff, clamp, damp, hasLineOfSight, lerpAngle, TAU } from '../core/math.js';
 import { visionSample } from '../core/vision.js';
 import { emitSound } from './acoustics.js';
@@ -7,6 +7,8 @@ import {
   addSuspicion, alertGuard, isGuardActive, recordDetection, rememberPlayerPosition, setGuardTarget,
 } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
+import { startLkpSearch, trackPlayerSight } from './juiceSystem.js';
+import { guardDetectionRange, restoreLightSwitch, updateConcealment } from './lightingSystem.js';
 import { canUseAlarm, findAlarmRun, guardVisionHalfArc, triggerFacilityAlarm } from './securitySystem.js';
 import { playerCanSee } from './visibilitySystem.js';
 
@@ -119,7 +121,7 @@ function updatePatrol(world, guard, walls, dt) {
 
 function discoverBody(world, guard, bodies, walls, halfArc) {
   const body = bodies.find(body => !guard.seenBodies?.has(body) &&
-    visionSample(guard, body, walls, GUARD.bodyVisionRange, halfArc));
+    visionSample(guard, body, walls, body.isInShadow ? GUARD.shadowBodyVisionRange : GUARD.bodyVisionRange, halfArc));
   if (!body) return;
   (guard.seenBodies ??= new Set()).add(body);
   addSuspicion(world, guard, body, 'body', GUARD.bodySuspicion);
@@ -154,11 +156,18 @@ function updateResponse(world, guard, walls, dt) {
   }
   if (response.route.length || guard.seesPlayer || dt <= 0) return;
 
+  if (!alert && target.kind === 'lightSwitch' && restoreLightSwitch(world, guard, target.switchId)) {
+    guard.suspicion = 0;
+    resumePatrol(guard, walls);
+    return;
+  }
+
   const lookDelay = target.kind === 'coin' ? (guard.coinLookDelay ?? 0) : 0;
   const looking = Math.min(dt, lookDelay - (response.lookTime ?? 0));
   response.lookTime = (response.lookTime ?? 0) + looking;
   dt -= looking;
   if (dt <= 0) return;
+  startLkpSearch(world, guard);
   response.scanAngle ??= guard.angle;
   response.scanTime += dt;
   const duration = alert ? GUARD.searchDuration : GUARD.investigateDuration;
@@ -212,6 +221,7 @@ function updateAlarmRun(world, guard, dt) {
 export function updateGuards(world, dt) {
   const { player, guards, bodies = [] } = world;
   const navigation = guardObstacles(world);
+  updateConcealment(world);
   for (const guard of guards) {
     guard.postX ??= guard.x;
     guard.postY ??= guard.y;
@@ -219,6 +229,7 @@ export function updateGuards(world, dt) {
     if (!isGuardActive(guard, player)) {
       guard.alarmRun = null;
       guard.pace = 0;
+      guard.lastPlayerSight = null;
       guard.stun = Math.max(0, guard.stun - dt);
       continue;
     }
@@ -226,8 +237,7 @@ export function updateGuards(world, dt) {
     guard.sweepTime += dt;
     const walls = solidObstacles(world);
     const halfArc = guardVisionHalfArc(world, guard);
-    const range = guard.visionRange ?? GUARD.visionRange;
-    const vision = visionSample(guard, player, walls, range, halfArc);
+    const vision = visionSample(guard, player, walls, guardDetectionRange(guard, player), halfArc);
     const dx = player.x - guard.x, dy = player.y - guard.y;
     const inDistractedBlindSpot = distracted(guard) &&
       Math.abs(angleDiff(guard.angle + Math.PI, Math.atan2(dy, dx))) <= CQC.halfArc;
@@ -235,14 +245,18 @@ export function updateGuards(world, dt) {
       Math.hypot(dx, dy) <= GUARD.instinctRange &&
       hasLineOfSight(guard.x, guard.y, player.x, player.y, walls);
     guard.seesPlayer = instinct || !!vision;
-    if (instinct) {
+    if (instinct && !player.isInShadow) {
       if (guard.state !== 'ALERT') alertGuard(world, guard, player, 'player');
       guard.alarmRun = null;
-    } else if (vision) {
-      const depth = clamp((vision.distance - GUARD.closeVisionRange) / Math.max(1, range - GUARD.closeVisionRange), 0, 1);
-      const difficulty = Math.max(depth, vision.offset / halfArc);
+    } else if (vision || instinct) {
+      const range = guard.visionRange ?? GUARD.visionRange;
+      const depth = clamp(((vision?.distance ?? 0) - GUARD.closeVisionRange) /
+        Math.max(1, range - GUARD.closeVisionRange), 0, 1);
+      const difficulty = instinct ? 0 : Math.max(depth, vision.offset / halfArc);
       const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
-      if (guard.state !== 'ALERT') addSuspicion(world, guard, player, 'player', dt / exposureTime);
+      const scale = player.isInShadow ? LIGHTING.shadowSuspicionScale : LIGHTING.litSuspicionScale;
+      if (guard.state !== 'ALERT') addSuspicion(world, guard, player, 'player', dt * scale / exposureTime);
+      if (instinct) guard.alarmRun = null;
     } else if (guard.state === 'PATROL') {
       discoverBody(world, guard, bodies, walls, halfArc);
     }
@@ -251,6 +265,7 @@ export function updateGuards(world, dt) {
       rememberPlayerPosition(world, player);
       recordDetection(world, guard);
     }
+    trackPlayerSight(world, guard, guard.seesPlayer, guard.state === 'PATROL' ? null : guard.state === 'ALERT');
 
     if (guard.state === 'ALERT' && !instinct && updateAlarmRun(world, guard, dt)) continue;
     if (guard.state === 'PATROL') {

@@ -3,7 +3,7 @@ import { clamp } from './math.js';
 
 const KEY_ACTIONS = {
   KeyF: 'interact', KeyX: 'takedown', KeyQ: 'suppressor',
-  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyC: 'objective',
+  KeyR: 'reload', KeyT: 'reset', KeyM: 'triggerMode', KeyG: 'throwCoin', KeyC: 'objective', KeyE: 'peek',
 };
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
@@ -162,7 +162,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
     if (code === 'Space') {
       if (event.target.closest?.('button, a')) return;
       event.preventDefault();
-    } else if (!action && code !== 'KeyE' && !MOVE_KEYS.includes(code)) {
+    } else if (!action && !MOVE_KEYS.includes(code)) {
       return;
     }
     usingTouch = false;
@@ -209,7 +209,10 @@ export function createInput(canvas, { onPlayfieldPress, touch = false } = {}) {
     reset,
     isAiming,
     isPeeking: () => keys.has('KeyE') || peekHeld,
-    setPeekHeld(held) { peekHeld = held; },
+    setPeekHeld(held) {
+      if (held && !peekHeld) enqueue('peek');
+      peekHeld = held;
+    },
     get outerRingFire() { return outerRingFire; },
     get quickTap() { return quickTap; },
     toggleOuterRing() {

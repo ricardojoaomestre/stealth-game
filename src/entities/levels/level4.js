@@ -29,6 +29,20 @@ export default {
     verticalDoor('service', 420, serviceGate),
     verticalDoor('archives', 850, archiveGate, { locked: true, keyColor: 'YELLOW' }),
   ],
+  lights: [
+    { id: 'key-desk-lamp', x: 311, y: 405, radius: 126, isOn: true, shootable: true, switchId: 'desk-switch' },
+    { id: 'lobby-lamp', x: 492, y: 303, radius: 136, isOn: true, shootable: true, switchId: 'lobby-switch' },
+    { id: 'service-lamp', x: 695, y: 613, radius: 155, isOn: true, shootable: true, switchId: 'service-switch' },
+    { id: 'archives-lamp', x: 1055, y: 408, radius: 173, isOn: true, shootable: true, switchId: 'archives-switch' },
+    { id: 'files-lamp', x: 1183, y: 204, radius: 121, isOn: true, shootable: true, switchId: 'files-switch' },
+  ],
+  lightSwitches: [
+    { id: 'desk-switch', x: 214, y: 444, targetLightIds: ['key-desk-lamp'] },
+    { id: 'lobby-switch', x: 544, y: 310, targetLightIds: ['lobby-lamp'] },
+    { id: 'service-switch', x: 576, y: 645, targetLightIds: ['service-lamp'] },
+    { id: 'archives-switch', x: 1008, y: 335, targetLightIds: ['archives-lamp'] },
+    { id: 'files-switch', x: 1272, y: 200, targetLightIds: ['files-lamp'] },
+  ],
   keycards: [{ x: 253, y: 450, color: 'YELLOW' }],
   guards: [
     patrol(350, [[331, 391], [331, 615], [184, 615], [331, 615]]),

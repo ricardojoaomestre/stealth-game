@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GUARD, SECURITY } from '../config.js';
+import { circleAabb } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
 import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
@@ -23,6 +24,26 @@ function finishHold(world, i) {
 }
 
 describe('escalating campaign', () => {
+  it.each(LEVELS)('authors accessible light controls in $id and keeps their runtime state per attempt', level => {
+    const world = createScenario(viewport, { level });
+    const walls = solidObstacles(world);
+    expect(world.lights.some(light => light.isOn && light.shootable)).toBe(true);
+    expect(world.lightSwitches.length).toBeGreaterThan(0);
+    for (const light of world.lights) {
+      expect(walls.some(wall => circleAabb(light.x, light.y, 1, wall))).toBe(false);
+    }
+    for (const control of world.lightSwitches) {
+      expect(walls.some(wall => circleAabb(control.x, control.y, 1, wall))).toBe(false);
+      expect(control.targetLightIds.every(id =>
+        world.lights.some(light => light.id === id && light.switchId === control.id))).toBe(true);
+    }
+    Object.assign(world.lights[0], { isOn: false, shootable: false, broken: true });
+    world.lightSwitches[0].targetLightIds.length = 0;
+    const replay = createScenario(viewport, { level });
+    expect(replay.lights[0]).toMatchObject({ isOn: true, shootable: true, broken: false });
+    expect(replay.lightSwitches[0].targetLightIds.length).toBeGreaterThan(0);
+  });
+
   it('uses the intended guard ranges, camera ranges and device counts across the campaign', () => {
     for (const [index, level] of LEVELS.entries()) {
       const world = createScenario(viewport, { level });

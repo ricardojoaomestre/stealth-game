@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDoors, interactDoor } from '../systems/doorSystem.js';
+import { createLighting, updateConcealment } from '../systems/lightingSystem.js';
 import { createMission } from '../systems/missionSystem.js';
+import { interactEnvironment } from '../systems/playerSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
@@ -82,6 +84,48 @@ describe('FIRE pill', () => {
 describe('HUD state', () => {
   const levels = { current: { codeName: 'Test Mission', parTime: 90 }, next: { id: 'next' } };
   const terminal = { id: 'terminal', type: 'SABOTAGE', label: 'Terminal', x: 0, y: 0, holdTime: 2 };
+
+  it('uses the right pill for nearby switches, hauling, and dropping with matching desktop prompts', () => {
+    const { root, hud, buttonEvent, enqueue } = bindHud();
+    const world = makeWorld({
+      mission: createMission([], { x: 500, y: 0 }),
+      doors: createDoors([{ x: 35, y: -50, w: 12, h: 100 }]),
+      ...createLighting([{ id: 'bulb', x: 0, y: 16, radius: 48 }],
+        [{ id: 'switch', x: 30, y: 0, targetLightIds: ['bulb'] }]),
+    });
+    const el = id => root.querySelector(`#${id}`);
+    const update = () => {
+      updateConcealment(world);
+      hud.update(world, { touch: true }, levels);
+    };
+    update();
+    expect(el('light-status').textContent).toBe('LIT');
+    expect(el('btn-environment')).toMatchObject({ textContent: 'SWITCH LIGHT', disabled: false, hidden: false });
+    expect(el('environment-label').textContent).toBe('SWITCH LIGHT');
+    expect(el('open-key').textContent).toBe('C');
+    const touch = { pointerType: 'touch', pointerId: 7, isPrimary: false, clientX: 50, clientY: 35 };
+    buttonEvent('environment', 'pointerdown', touch);
+    buttonEvent('environment', 'pointerup', touch);
+    buttonEvent('environment', 'click', { pointerType: 'touch', detail: 1 });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith('lightSwitch');
+    interactEnvironment(world);
+    world.bodies = [{ x: 18, y: 0 }];
+    update();
+    expect(el('light-status').textContent).toBe('HIDDEN');
+    expect(el('btn-environment').textContent).toBe('DRAG');
+    expect(el('environment-label').textContent).toBe('DRAG BODY');
+    buttonEvent('environment', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenLastCalledWith('dragBody');
+    interactEnvironment(world);
+    world.player.fireCooldown = 1;
+    update();
+    expect(el('btn-environment').textContent).toBe('DROP');
+    expect(el('environment-label').textContent).toBe('DROP BODY');
+    expect(el('btn-peek').disabled).toBe(false);
+    expect(el('btn-fire').disabled).toBe(false);
+    buttonEvent('environment', 'click', { detail: 0 });
+    expect(enqueue).toHaveBeenLastCalledWith('dropBody');
+  });
 
   it('reflects the saved SFX state and toggles it directly from the controls drawer', () => {
     const audio = { muted: true, setMuted: vi.fn(value => { audio.muted = value; }) };
@@ -226,7 +270,7 @@ describe('HUD state', () => {
 });
 
 describe('touch action dock', () => {
-  it.each(['open', 'takedown', 'sabotage', 'hack', 'fire', 'reload', 'coin', 'peek'])
+  it.each(['open', 'takedown', 'sabotage', 'hack', 'fire', 'reload', 'coin', 'peek', 'environment'])
     ('keeps %s presses from bubbling to playfield input', action => {
       const { buttonEvent } = bindHud();
       for (const type of ['pointerdown', 'touchstart']) {

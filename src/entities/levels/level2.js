@@ -36,6 +36,19 @@ export default {
     { id: 'patrol-aisle', x: 520, y: 400, w: 108, h: 24, hinge: 'left' },
     { id: 'east-crossing', x: 760, y: 174, w: 24, h: 110, hinge: 'top' },
   ],
+  lights: [
+    { id: 'entry-lamp', x: 350, y: 303, radius: 115, isOn: true, shootable: true, switchId: 'entry-switch' },
+    { id: 'north-west-lamp', x: 521, y: 328, radius: 130, isOn: true, shootable: true, switchId: 'north-switch' },
+    { id: 'north-east-lamp', x: 680, y: 333, radius: 125, isOn: true, shootable: true, switchId: 'north-switch' },
+    { id: 'south-lamp', x: 588, y: 653, radius: 142, isOn: true, shootable: true, switchId: 'south-switch' },
+    { id: 'records-lamp', x: 996, y: 222, radius: 154, isOn: true, shootable: true, switchId: 'records-switch' },
+  ],
+  lightSwitches: [
+    { id: 'entry-switch', x: 392, y: 218, targetLightIds: ['entry-lamp'] },
+    { id: 'north-switch', x: 516, y: 392, targetLightIds: ['north-west-lamp', 'north-east-lamp'] },
+    { id: 'south-switch', x: 620, y: 568, targetLightIds: ['south-lamp'] },
+    { id: 'records-switch', x: 1092, y: 233, targetLightIds: ['records-lamp'] },
+  ],
   guards: [
     {
       x: 485, y: 338, visionRange: 350, visionHalfAngle: 0.46,

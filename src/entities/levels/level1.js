@@ -20,6 +20,17 @@ export default {
     { x: 590, y: 465, w: 122, h: 30 },
   ],
   doors: [{ id: 'courtyard-gate', x: 405, y: 270, w: 24, h: 98, hinge: 'top' }],
+  // The concrete block shades the west approach; the service crossing stays dark.
+  lights: [
+    { id: 'west-lane', x: 322, y: 407, radius: 150, isOn: true, shootable: true, switchId: 'west-switch' },
+    { id: 'east-lane', x: 661, y: 377, radius: 160, isOn: true, shootable: true, switchId: 'east-switch' },
+    { id: 'briefing-lamp', x: 722, y: 173, radius: 135, isOn: true, shootable: true, switchId: 'briefing-switch' },
+  ],
+  lightSwitches: [
+    { id: 'west-switch', x: 273, y: 357, targetLightIds: ['west-lane'] },
+    { id: 'east-switch', x: 565, y: 365, targetLightIds: ['east-lane'] },
+    { id: 'briefing-switch', x: 738, y: 108, targetLightIds: ['briefing-lamp'] },
+  ],
   guards: [
     {
       x: 365, y: 410, visionRange: 340, visionHalfAngle: 0.43,

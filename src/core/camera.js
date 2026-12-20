@@ -36,6 +36,11 @@ export function addTrauma(camera, amount) {
   camera.trauma = clamp(camera.trauma + amount, 0, 1);
 }
 
+export function updateCameraShake(camera, dt) {
+  camera.trauma = Math.max(0, camera.trauma - CAMERA.traumaDecay * dt);
+  camera.time += dt;
+}
+
 export function updateCamera(camera, player, viewport, aiming, dt, peek = null, walls = []) {
   const { x, y } = destination(player, viewport, camera.zoom, peek ? 0 : aiming ? CAMERA.aimLead : CAMERA.lead);
   const peekScale = CAMERA.peekLead / VISIBILITY.peekOffset;
@@ -49,8 +54,7 @@ export function updateCamera(camera, player, viewport, aiming, dt, peek = null, 
     hasLineOfSight(player.x, player.y, player.x + peekX, player.y + peekY, walls);
   camera.peekX = clear ? peekX : 0;
   camera.peekY = clear ? peekY : 0;
-  camera.trauma = Math.max(0, camera.trauma - CAMERA.traumaDecay * dt);
-  camera.time += dt;
+  updateCameraShake(camera, dt);
 }
 
 export function cameraView(camera, reduceMotion) {

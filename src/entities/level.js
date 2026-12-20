@@ -1,6 +1,8 @@
 import { AIM, MOVEMENT } from '../config.js';
 import { createCamera } from '../core/camera.js';
 import { createDoors } from '../systems/doorSystem.js';
+import { createJuice } from '../systems/juiceSystem.js';
+import { createLighting, updateConcealment } from '../systems/lightingSystem.js';
 import { createMission } from '../systems/missionSystem.js';
 import { createSecurity } from '../systems/securitySystem.js';
 import { createTutorial } from '../systems/tutorialSystem.js';
@@ -24,12 +26,14 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     fireCooldown: 0,
     stepTimer: 0,
     lunge: null,
+    draggedBody: null,
   };
-  return {
+  const world = {
     player,
     bounds: { ...level.bounds },
     walls: level.walls.map(wall => ({ ...wall })),
     doors: createDoors(level.doors),
+    ...createLighting(level.lights, level.lightSwitches),
     keycards: (level.keycards ?? []).map(card => ({ ...card })),
     targets: (level.targets ?? []).map(target => ({ ...target })),
     mission: createMission(level.objectives, level.extraction),
@@ -53,9 +57,12 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     bullets: [],
     coins: [],
     ripples: [],
+    juice: createJuice(),
     camera: createCamera(player, viewport),
     aimTarget: null,
     cqcCandidate: null,
     peekCandidate: null,
   };
+  updateConcealment(world);
+  return world;
 }

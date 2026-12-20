@@ -69,7 +69,7 @@ describe('guard patrols', () => {
 
 describe('body discovery', () => {
   it.each([
-    ['beyond 200px', { x: 201, y: 0 }, []],
+    ['beyond 240px', { x: 241, y: 0 }, []],
     ['behind the guard', { x: -100, y: 0 }, []],
     ['behind a wall', { x: 100, y: 0 }, [{ x: 45, y: -50, w: 10, h: 100 }]],
   ])('does not see a body %s', (_, body, walls) => {

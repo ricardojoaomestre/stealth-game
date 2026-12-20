@@ -3,8 +3,9 @@ import { clamp, hasLineOfSight, TAU } from '../core/math.js';
 import { drawVisionCone, visionSample } from '../core/vision.js';
 import { emitSound, showRipple } from './acoustics.js';
 import { guardObstacles, solidObstacles } from './doorSystem.js';
-import { alertGuard, rememberPlayerPosition } from './guardAwareness.js';
+import { alertGuard, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
+import { trackPlayerSight } from './juiceSystem.js';
 
 export const ALARM_LEVEL = { QUIET: 0, LOCAL: 1, FACILITY: 2 };
 const { camera: cameraConfig, panel: panelConfig } = SECURITY;
@@ -58,8 +59,11 @@ function pulseCamera(world, camera) {
   rememberPlayerPosition(world, player);
   if (mission) mission.metrics.detections++;
   showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
+  camera.dispatchTargets = new WeakMap();
   for (const guard of world.guards) {
-    if (distance(camera, guard) <= cameraConfig.pulseRadius) dispatch(world, guard, player);
+    if (distance(camera, guard) > cameraConfig.pulseRadius) continue;
+    dispatch(world, guard, player);
+    camera.dispatchTargets.set(guard, guard.target);
   }
 }
 
@@ -71,8 +75,21 @@ function updateCamera(world, camera, dt) {
   advanceSweep(camera, dt);
   const seesPlayer = visionSample(camera, world.player, solidObstacles(world), camera.range, cameraConfig.halfArc);
   if (!seesPlayer) {
+    const lost = trackPlayerSight(world, camera, false, camera.suspicion > 0 ? camera.latched : null);
+    if (lost && camera.dispatchTargets) {
+      // Only hand off to guards still following this camera's dispatch, not a newer lead.
+      for (const guard of world.guards) {
+        if (guard.target && guard.target === camera.dispatchTargets.get(guard)) {
+          setGuardTarget(guard, lost, 'dispatch');
+          camera.dispatchTargets.set(guard, guard.target);
+        }
+      }
+    }
     camera.suspicion = Math.max(0, camera.suspicion - cameraConfig.suspicionDecay * dt);
-    if (camera.suspicion <= 1e-9) camera.latched = false;
+    if (camera.suspicion <= 1e-9) {
+      camera.latched = false;
+      camera.dispatchTargets = null;
+    }
     return;
   }
   camera.suspicion = Math.min(1, camera.suspicion + dt / cameraConfig.detectionTime);
@@ -85,12 +102,14 @@ function updateCamera(world, camera, dt) {
       rememberPlayerPosition(world, world.player);
     }
   }
+  trackPlayerSight(world, camera, true, camera.latched);
 }
 
 function powerDown(camera) {
   camera.disabled = true;
   camera.suspicion = 0;
   camera.latched = false;
+  camera.lastPlayerSight = camera.dispatchTargets = null;
 }
 
 export function disableCamera(world, camera) {
@@ -214,31 +233,25 @@ export function drawSecurityDevices(ctx, world, reducedMotion, isVisible) {
   ctx.save();
   for (const camera of world.security.cameras) {
     if (!isVisible(camera)) continue;
-    const { x, y, angle, disabled, sparks, suspicion } = camera;
+    const { x, y, angle, disabled, sparks, suspicion, hitFlashTimer } = camera;
+    const flashing = hitFlashTimer > 0;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = flashing ? '#fff' : '#0f172a';
     ctx.fillRect(-9, -6, 18, 12);
-    ctx.strokeStyle = disabled ? '#71717a' : suspicion >= 1 ? '#fb7185' : '#67e8f9';
+    ctx.strokeStyle = flashing ? '#fff' : disabled ? '#71717a' : suspicion >= 1 ? '#fb7185' : '#67e8f9';
     ctx.strokeRect(-8, -5, 16, 10);
     ctx.fillStyle = ctx.strokeStyle;
     if (!disabled && (reducedMotion || suspicion > 0 || (world.mission?.elapsed ?? 0) % 1 < 0.65)) {
       ctx.fillRect(6, -3, 5, 6);
+    } else if (disabled && !flashing && sparks > 0) {
+      ctx.globalAlpha = sparks / cameraConfig.sparkDuration;
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(6, -1, 3, 2);
     }
     ctx.restore();
     if (suspicion > 0) drawProgress(ctx, camera, 13, suspicion, suspicion >= 1 ? '#fb7185' : '#fde047');
-    if (sparks > 0 && !reducedMotion) {
-      const progress = 1 - sparks / cameraConfig.sparkDuration;
-      ctx.globalAlpha = 1 - progress;
-      ctx.fillStyle = '#bae6fd';
-      for (let i = 0; i < 6; i++) {
-        const direction = TAU * i / 6;
-        const radius = 8 + progress * (15 + i * 2);
-        ctx.fillRect(x + Math.cos(direction) * radius, y + Math.sin(direction) * radius, 2, 2);
-      }
-      ctx.globalAlpha = 1;
-    }
   }
   for (const panel of world.security.panels) {
     if (!isVisible(panel)) continue;

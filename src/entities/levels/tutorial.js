@@ -36,6 +36,13 @@ export default {
   doors: gates.map(gate => ({
     y: 310, w: 22, h: 100, hinge: 'top', locked: true, manualOnly: true, ...gate,
   })),
+  // The switch by spawn is optional; the guarded exercises retain their lit lanes.
+  lights: [
+    { id: 'practice-lamp', x: 216, y: 324, radius: 105, isOn: true, shootable: true, switchId: 'practice-switch' },
+    { id: 'takedown-lamp', x: 1740, y: 360, radius: 106, isOn: true, shootable: false, switchId: null },
+    { id: 'coin-lane-lamp', x: 2110, y: 360, radius: 172, isOn: true, shootable: false, switchId: null },
+  ],
+  lightSwitches: [{ id: 'practice-switch', x: 108, y: 310, targetLightIds: ['practice-lamp'] }],
   guards: [
     { id: 'key-guard', x: 1765, y: 360, angle: 0, sweepArc: 0, shootable: false, carriesKey: 'YELLOW' },
     { id: 'coin-guard', ...coinPost, angle: Math.PI, sweepArc: 0, visionRange: 235, coinLookDelay: 8,

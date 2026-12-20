@@ -46,6 +46,29 @@ export const WEAPON = {
   loud: { speed: 1180, sound: 520, kick: 185, cooldown: 0.25, bloom: 0.14, trauma: 0.70 },
 };
 
+export const JUICE = {
+  hitstopDuration: 0.05,
+  hitFlashDuration: 0.06,
+  impactTrauma: 0.54,
+  knockbackSpeed: 240,
+  cqcKnockbackSpeed: 85,
+  floorFriction: 8,
+  slideStopSpeed: 5,
+  recoilDistance: 5,
+  recoilRecovery: 0.15,
+  stretch: 0.08,
+  muzzle: {
+    suppressed: { duration: 0.035, extension: 7, length: 14, width: 4, color: '#a5f3fc' },
+    loud: { duration: 0.055, extension: 2, length: 24, width: 8, color: '#fbbf24' },
+  },
+  sparks: { duration: 0.14, count: 6, spread: 0.85, minSpeed: 55, maxSpeed: 160 },
+  casing: {
+    limit: 60, flightTime: 0.24, bounceTime: 0.10, speed: 72, friction: 7, bounce: 0.42,
+  },
+  dust: { duration: 0.24, spacing: 24, drift: 12 },
+  ghost: { fadeDuration: 0.65, pulseRate: 6, ringRadius: 22 },
+};
+
 export const DISTRACTION = {
   coins: 3,
   maxDistance: 280,
@@ -61,6 +84,28 @@ export const CQC = {
   duration: 0.28,
   grabOffset: 20,
   trauma: 0.40,
+};
+
+export const LIGHTING = {
+  switchReach: 44,
+  switchSuspicion: 0.55,
+  shadowRangeScale: 160 / 360,
+  litSuspicionScale: 1,
+  shadowSuspicionScale: 0.55,
+  bulbHitRadius: 16,
+  shatterRadius: 150,
+  sparkDuration: 0.32,
+};
+
+export const BODY_DRAG = {
+  reach: 42,
+  speed: 68,
+  turnScale: 0.72,
+  offset: 24,
+  radius: 11,
+  followRate: 14,
+  maxSeparation: 58,
+  markDuration: 0.32,
 };
 
 export const GUARD = {
@@ -82,7 +127,8 @@ export const GUARD = {
   cornerWaitMax: 3.5,
   paceDamping: 8,
   brakingDistance: 24,
-  bodyVisionRange: 200,
+  bodyVisionRange: 240,
+  shadowBodyVisionRange: 75,
   bodySuspicion: 0.65,
   instinctRange: 55,
   trackingTurn: 10,
@@ -150,6 +196,7 @@ export const SOUND = {
     suppressed: [0.48, 0.73],
     loud: [1, 1],
     shatter: [0.45, 0.65],
+    glass: [0.45, 0.65],
     door: [0.45, 0.65],
   },
 };
@@ -176,12 +223,9 @@ export const CAMERA = {
 };
 
 export const VISIBILITY = {
-  clearRadius: 260,
   forwardRange: 440,
   halfArc: radians(135 / 2),
   peekCornerDistance: 42,
   peekOffset: 26,
   peripheralRadius: 110,
-  shadowRgb: '8, 8, 12',
-  shadowOpacity: 0.67,
 };

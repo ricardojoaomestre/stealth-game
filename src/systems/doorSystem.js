@@ -1,4 +1,4 @@
-import { DOOR, GUARD, MOVEMENT } from '../config.js';
+import { BODY_DRAG, DOOR, GUARD, MOVEMENT } from '../config.js';
 import { circleAabb, clamp, hasLineOfSight, isCirclePathClear } from '../core/math.js';
 import { emitSound } from './acoustics.js';
 
@@ -41,10 +41,11 @@ export function doorAction(world, door) {
   return world.player.keycards?.has(door.keyColor) ? 'UNLOCK' : 'LOCKED';
 }
 
-function doorwayOccupied({ player, guards }, door) {
+function doorwayOccupied({ player, guards, bodies = [] }, door) {
   return circleAabb(player.x, player.y, player.radius, door) ||
     (player.lunge && !isCirclePathClear(player.x, player.y, player.lunge.x, player.lunge.y, player.radius, [door])) ||
-    guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, door));
+    guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, door)) ||
+    bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, door));
 }
 
 // Return true for a consumed interaction, even if the door cannot move.

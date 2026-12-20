@@ -20,6 +20,7 @@
           <span class="badge" id="ammo-display">AMMO 6/12</span>
           <span class="badge" id="coin-display">COIN 3</span>
           <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
+          <span class="badge" id="light-status" data-tone="warn">LIT</span>
           <span class="badge keycard" id="card-yellow" hidden>YELLOW KEY</span>
           <span class="badge keycard" id="card-red" hidden>RED KEY</span>
           <span class="badge keycard" id="card-cyan" hidden>CYAN KEY</span>
@@ -38,6 +39,7 @@
           <span class="action-slot fire-slot"><button type="button" class="pill" id="btn-fire">FIRE</button></span>
         </div>
         <div class="action-side utility-actions">
+          <button type="button" class="pill" id="btn-environment" hidden>SWITCH LIGHT</button>
           <button type="button" class="pill" id="btn-takedown" hidden>TAKEDOWN</button>
           <button type="button" class="pill" id="btn-sabotage" aria-label="Sabotage alarm panel" hidden>SABOTAGE</button>
           <button type="button" class="pill" id="btn-hack" hidden>HACK</button>
@@ -52,10 +54,11 @@
         <span class="keybind" id="key-coin"><kbd>G</kbd> Coin</span>
         <span class="keybind" id="key-reload" aria-disabled="true"><kbd>R</kbd> Reload</span>
         <span class="keybind" id="key-peek" aria-disabled="true"><kbd>E</kbd> Hold to Peek</span>
-        <span class="keybind" id="key-takedown" hidden><kbd>F / X</kbd> Takedown</span>
+        <span class="keybind" id="key-takedown" hidden><kbd>X</kbd> Takedown</span>
         <span class="keybind" id="key-sabotage" hidden><kbd>F</kbd> <span id="sabotage-label">Sabotage</span></span>
         <span class="keybind" id="key-hack" hidden><kbd>C</kbd> Hack</span>
         <span class="keybind" id="key-open" hidden><kbd id="open-key">F</kbd> <span id="open-label">OPEN</span></span>
+        <span class="keybind" id="key-environment" hidden><span id="environment-label">SWITCH LIGHT</span> <kbd>[F]</kbd></span>
         <span class="badge" id="focus-status" hidden></span>
         <span class="badge" id="alert-status" role="status" hidden></span>
       </div>
@@ -82,10 +85,12 @@
             <label class="sandbox-option"><input id="sandbox-unlock" type="checkbox"> Sandbox Unlock All</label>
           </div>
           <p><strong>Desktop:</strong> WASD walks; Shift runs. Hold left-click or Space to steady, then release to fire.
-            Hold E to peek from cover. G or right-click throws a coin. F interacts with doors, panels,
-            and guards you can take down.</p>
+            Hold E to peek from cover. G or right-click throws a coin. F uses nearby doors, panels, and light
+            switches, or drags and drops bodies. C operates a door when F shows a light or body action. X is takedown.</p>
           <p><strong>Touch:</strong> Drag left to move; push beyond the ring to run. Aim on the right, then tap FIRE or
             COIN on the left. Hold PEEK by a corner.</p>
+          <p><strong>Shadows:</strong> Use switches or shoot bulbs to darken a room. Hide bodies in dark corners
+            or behind closed doors. Fire or peek to release a body immediately.</p>
           <p><strong>Mission:</strong> Walk over keycards to collect them. Hold still in objective rings,
             then reach green extraction. Break sight if spotted.</p>
           <div class="settings general-settings">

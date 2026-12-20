@@ -37,6 +37,19 @@ export default {
     { id: 'command-quarters', x: 280, y: 440, w: 100, h: 24, hinge: 'left' },
     { id: 'command-aisle', x: 700, y: 440, w: 110, h: 24, hinge: 'left' },
   ],
+  lights: [
+    { id: 'quarters-lamp', x: 363, y: 347, radius: 140, isOn: true, shootable: true, switchId: 'quarters-switch' },
+    { id: 'command-lamp', x: 657, y: 344, radius: 172, isOn: true, shootable: true, switchId: 'command-switch' },
+    { id: 'terminal-lamp', x: 812, y: 198, radius: 112, isOn: true, shootable: true, switchId: 'command-switch' },
+    { id: 'aisle-lamp', x: 770, y: 574, radius: 142, isOn: true, shootable: true, switchId: 'aisle-switch' },
+    { id: 'vault-lamp', x: 1152, y: 653, radius: 145, isOn: true, shootable: true, switchId: 'vault-switch' },
+  ],
+  lightSwitches: [
+    { id: 'quarters-switch', x: 353, y: 247, targetLightIds: ['quarters-lamp'] },
+    { id: 'command-switch', x: 502, y: 406, targetLightIds: ['command-lamp', 'terminal-lamp'] },
+    { id: 'aisle-switch', x: 646, y: 602, targetLightIds: ['aisle-lamp'] },
+    { id: 'vault-switch', x: 1045, y: 619, targetLightIds: ['vault-lamp'] },
+  ],
   guards: [
     {
       x: 350, y: 390, visionRange: 355, visionHalfAngle: 0.47,

@@ -13,6 +13,7 @@ const COLORS = {
   suppressed: '#38bdf8',
   loud: '#ef4444',
   shatter: '#93c5fd',
+  glass: '#fde7b3',
   door: '#fbbf24',
   cameraAlert: '#fb7185',
 };
@@ -33,14 +34,16 @@ export function emitSound(world, x, y, maxRadius, kind) {
     if (distance > maxRadius) continue;
     heard = true;
     const gain = center + (edge - center) * distance / maxRadius;
-    // Breaking a camera draws an investigation; it is not itself a confirmed threat.
-    const increase = kind === 'shatter' ? Math.max(0, gain - guard.suspicion) : gain;
-    if (increase > 0) addSuspicion(world, guard, point, kind, increase);
+    // Broken fixtures draw an investigation without confirming a threat on their own.
+    const debris = kind === 'shatter' || kind === 'glass';
+    const increase = debris ? Math.max(0, gain - guard.suspicion) : gain;
+    // A bulb breaking can redirect a guard who already heard the suppressed shot.
+    if (increase > 0 || kind === 'glass') addSuspicion(world, guard, point, kind, increase);
   }
   if (heard && kind === 'loud') rememberPlayerPosition(world, point);
 }
 
-export const isFootstepLoud = player => !player.lunge && player.speed > SOUND.stepThreshold;
+export const isFootstepLoud = player => !player.lunge && !player.draggedBody && player.speed > SOUND.stepThreshold;
 
 export function updateFootsteps(world, dt) {
   const { player } = world;

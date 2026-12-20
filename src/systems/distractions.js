@@ -1,6 +1,6 @@
 import { DISTRACTION, SOUND } from '../config.js';
 import { screenToWorld } from '../core/camera.js';
-import { segmentCircleTime, TAU } from '../core/math.js';
+import { segmentCircleTime } from '../core/math.js';
 import { emitSound } from './acoustics.js';
 import { solidObstacles } from './doorSystem.js';
 
@@ -137,14 +137,22 @@ export function drawDistractions(ctx, world, aim, view, isVisible) {
     ctx.setLineDash([1, 6]);
     ctx.stroke();
   }
-  ctx.fillStyle = '#fde68a';
   for (const coin of world.coins) {
     if (!isVisible(coin)) continue;
     const { x, y, radius, remaining } = coin;
     const arc = Math.sin(Math.PI * (1 - remaining / DISTRACTION.flightTime));
+    const lift = y - 6 * arc;
+    const size = radius * (1 + 0.4 * arc);
     ctx.beginPath();
-    ctx.arc(x, y - 6 * arc, radius * (1 + 0.4 * arc), 0, TAU);
+    ctx.moveTo(x, lift - size);
+    ctx.lineTo(x + size * 0.8, lift);
+    ctx.lineTo(x, lift + size);
+    ctx.lineTo(x - size * 0.8, lift);
+    ctx.closePath();
+    ctx.fillStyle = '#fbbf24';
     ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(x - 1, lift - size * 0.55, 2, 2);
   }
   ctx.restore();
 }
