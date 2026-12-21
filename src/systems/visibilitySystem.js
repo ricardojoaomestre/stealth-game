@@ -70,6 +70,7 @@ export function playerCanSee(player, point, walls, origin = player) {
 }
 
 // Shared by the player's sight and environmental light pools.
+// `walls` includes each door's endpoint footprint from solidObstacles().
 export function radialVisibility({ x, y }, walls, range, center = { x, y }) {
   const step = TAU / PERIMETER_RAYS;
   // Extend the baseline rays so their chords reach the full requested range.

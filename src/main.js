@@ -4,7 +4,7 @@ import { createInput } from './core/input.js';
 import { segmentAabbTime, TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
 import { updateRipples } from './systems/acoustics.js';
-import { createGameAudio } from './systems/audioSystem.js';
+import { createAudioManager } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { drawDoors, drawKeycards, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
@@ -33,7 +33,7 @@ const sceneCanvas = document.querySelector('#scene-3d');
 const hudArea = document.querySelector('.hud-area');
 const ctx = canvas.getContext('2d');
 const lightmap = createLightmap(document);
-const audio = createGameAudio();
+const audio = createAudioManager();
 const hud = createHud(document, { audio });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
@@ -500,7 +500,7 @@ function drawFlatWorld(options, aim) {
   // The ghost is a remembered position and remains visible after rounding cover.
   drawLkpGhost(ctx, juice.lkpGhost, player.radius, traceChevron, motion.matches);
   drawWalls(walls, origin, contains);
-  drawDoors(ctx, world.doors, motion.matches);
+  drawDoors(ctx, world.doors);
   if (!tutorial || tutorial.extractionReady) drawMission(ctx, mission, motion.matches, contains);
   if (training) drawTutorialMarker(ctx, training);
 

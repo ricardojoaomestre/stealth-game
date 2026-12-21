@@ -145,6 +145,32 @@ describe('HUD state', () => {
     expect(world.player.draggedBody).toBeNull();
   });
 
+  it('drives the alert vignette and alarm countdown from the current threat', () => {
+    const { root, hud } = bindHud();
+    const world = makeWorld({
+      mission: createMission([], { x: 500, y: 0 }),
+      security: createSecurity(),
+      guards: [],
+    });
+    const el = id => root.querySelector(`#${id}`);
+    hud.update(world, {}, levels);
+    expect(el('alert-vignette').dataset.level).toBe('CALM');
+    expect(el('alarm-countdown').hidden).toBe(true);
+    world.guards = [{ state: 'SUSPICIOUS' }];
+    hud.update(world, {}, levels);
+    expect(el('alert-vignette').dataset.level).toBe('SUSPICIOUS');
+    world.guards = [{ state: 'ALERT', seesPlayer: true }];
+    hud.update(world, {}, levels);
+    expect(el('alert-vignette').dataset.level).toBe('ALERT');
+    world.security.alarmActive = true;
+    world.security.alarmTimer = 12.2;
+    world.security.level = 2;
+    hud.update(world, {}, levels);
+    expect(el('alert-vignette').dataset.level).toBe('ALARM');
+    expect(el('alarm-countdown').hidden).toBe(false);
+    expect(el('alarm-countdown').textContent).toBe('ALARM 13');
+  });
+
   it('reflects the saved SFX state and toggles it directly from the controls drawer', () => {
     const audio = { muted: true, setMuted: vi.fn(value => { audio.muted = value; }) };
     const { root, buttonEvent, enqueue } = bindHud(audio);

@@ -1,13 +1,14 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, DirectionalLight,
   DynamicDrawUsage, ExtrudeGeometry, Float32BufferAttribute, Group, HemisphereLight, LinearFilter,
-  LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
-  PointLight, Shape, Sprite, SpriteMaterial, Vector4,
+  LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, PlaneGeometry, PointLight, Shape, Sprite, SpriteMaterial, Vector4,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VISIBILITY } from '../config.js';
 import { clamp, segmentAabbTime } from '../core/math.js';
+import { doorFootprint, doorLeafPose, movementObstacles } from '../systems/doorSystem.js';
 import { linkedLights } from '../systems/lightingSystem.js';
 import { canUseAlarm, facilityAlarmActive } from '../systems/securitySystem.js';
 import { sightGradient } from '../systems/visibilitySystem.js';
@@ -179,16 +180,16 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   const housing = new RoundedBoxGeometry(1, 1, 1, 2, 0.11);
   const box = new BoxGeometry();
   const floorGeometry = new PlaneGeometry();
-  const floorMaterial = mask.shade(new MeshStandardMaterial({
-    ...textures.floor, roughness: 0.55, metalness: 0.18, bumpScale: 0.016,
-    emissiveMap: textures.floor.map, emissive: 0xaab4cc, emissiveIntensity: 1.02,
+  const floorMaterial = mask.shade(new MeshPhysicalMaterial({
+    ...textures.floor, roughness: 0.38, metalness: 0.25, clearcoat: 0.35, clearcoatRoughness: 0.28,
+    bumpScale: 0.016, emissiveMap: textures.floor.map, emissive: 0xaab4cc, emissiveIntensity: 0.30,
   }));
   const wallMaterial = mask.shade(new MeshStandardMaterial({
-    ...textures.wall, roughness: 0.78, metalness: 0.12, bumpScale: 0.016,
-    emissiveMap: textures.wall.map, emissive: 0xb9c0d0, emissiveIntensity: 1.38,
+    ...textures.wall, roughness: 0.72, metalness: 0.18, bumpScale: 0.016,
+    emissiveMap: textures.wall.map, emissive: 0xb9c0d0, emissiveIntensity: 0.42,
   }), 'walls');
-  const doorMaterial = mask.shade(new MeshStandardMaterial({
-    color: 0x30374a, metalness: 0.36, roughness: 0.73,
+  const doorMaterial = mask.shade(new MeshPhysicalMaterial({
+    color: 0x30374a, metalness: 0.65, roughness: 0.32,
     emissive: 0x151b29, emissiveIntensity: 0.48,
   }), 'architecture');
   const frameMaterial = mask.shade(new MeshStandardMaterial({
@@ -232,16 +233,16 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     root.add(colliderLines);
   }
 
-  const moon = new DirectionalLight(0x8ea4d2, 1.15);
+  const moon = new DirectionalLight(0x8ea4d2, 0.28);
   moon.name = 'Level sun';
   moon.castShadow = true;
   moon.shadow.normalBias = 0.024;
   moon.shadow.bias = -0.00018;
-  scene.add(moon, moon.target, new HemisphereLight(0x8186b5, 0x2a2332, 0.76));
+  scene.add(moon, moon.target, new HemisphereLight(0x8186b5, 0x2a2332, 0.26));
 
   // Keep the shader's light count stable even as individual fixtures go dark.
   const corridorLights = Array.from({ length: 3 }, () => {
-    const light = new PointLight(0xe4eaff, 0, 1, 2);
+    const light = new PointLight(0xe4eaff, 0, 16, 1.8);
     light.castShadow = false;
     scene.add(light);
     return { light, fixture: null };
@@ -267,8 +268,13 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     if (!colliderLines || drawnColliders.length === walls.length && drawnColliders.every((wall, i) => wall === walls[i])) return;
     drawnColliders = [...walls];
     const vertices = [];
-    for (const { x, y, w, h } of walls) {
+    for (const wall of walls) {
+      const { x, y, w, h } = wall.collisionFrame?.box ?? wall;
       const points = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      if (wall.collisionFrame) {
+        const { x: px, y: py, cos, sin } = wall.collisionFrame;
+        points.forEach(([lx, ly], i) => { points[i] = [px + lx * cos - ly * sin, py + lx * sin + ly * cos]; });
+      }
       for (let i = 0; i < 4; i++) {
         for (const [px, py] of [points[i], points[(i + 1) % 4]]) vertices.push(px * UNIT, 0.03, py * UNIT);
       }
@@ -322,36 +328,38 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     for (const { pivot, frame } of doorMeshes) root.remove(pivot, frame);
     doorMeshes = world.doors.map(door => {
       const pivot = new Group(), frame = new Group(), jambs = new Group();
-      const vertical = door.hinge === 'top';
-      const length = (vertical ? door.h : door.w) * UNIT;
-      const thickness = (vertical ? door.w : door.h) * UNIT;
-      placeOnGround(pivot, { x: door.x + (vertical ? door.w / 2 : 0), y: door.y + (vertical ? 0 : door.h / 2) });
+      const { x, y, angle, box: leaf } = doorLeafPose(door, 0);
+      const length = leaf.w * UNIT, thickness = leaf.h * UNIT;
+      const center = (leaf.x + leaf.w / 2) * UNIT;
+      placeOnGround(pivot, { x, y });
       frame.position.copy(pivot.position);
-      frame.rotation.y = yawFromHeading(vertical ? Math.PI / 2 : 0);
+      frame.rotation.y = yawFromHeading(angle);
       frame.name = 'Door frame';
       freezeTransform(frame);
       frame.add(jambs);
-      const slab = part(pivot, box, doorMaterial, length / 2, 0.72, 0, length, 1.44, thickness * 0.89);
-      slab.receiveShadow = true;
-      const closedSlab = new Matrix4().multiplyMatrices(frame.matrix, slab.matrix);
-      // Closed doors cast a full-height shadow regardless of swing or camera cutaway.
-      // Open doors don't occlude the light, matching the gameplay obstacle list.
+      const slab = part(pivot, box, doorMaterial, center, 0.72, 0, length, 1.44, thickness);
+      slab.name = `Door leaf: ${door.id}`;
+      slab.castShadow = slab.receiveShadow = true;
+      // Cache the full-height endpoint shadow; the visible mesh tracks the
+      // collision pose even while the panel is swinging or cut away.
+      const shadowMatrix = new Matrix4();
       slab.onBeforeShadow = (_renderer, object, _camera, shadowCamera) => {
-        object.modelViewMatrix.multiplyMatrices(shadowCamera.matrixWorldInverse, closedSlab);
+        object.modelViewMatrix.multiplyMatrices(shadowCamera.matrixWorldInverse, shadowMatrix);
       };
-      const strip = part(pivot, box, doorStatus.unlocked, length / 2, 1.448, 0, length * 0.84, 0.043, thickness * 0.39);
+      const strip = part(pivot, box, doorStatus.unlocked, center, 1.448, 0, length * 0.84, 0.043, thickness * 0.39);
       strip.name = 'Door status strip';
-      for (const x of [0.07, length - 0.07]) {
-        part(jambs, housing, frameMaterial, x, 0.75, 0, 0.14, 1.5, thickness).receiveShadow = true;
+      for (const offset of [0, length]) {
+        part(jambs, housing, frameMaterial, leaf.x * UNIT + offset, 0.75, 0,
+          0.14, 1.5, thickness).receiveShadow = true;
       }
       for (const side of [-1, 1]) {
-        part(frame, box, thresholdMaterial, length / 2, 0.008, side * (thickness / 2 + 0.08), length * 0.87, 0.008, 0.048);
-        for (const x of [length * 0.17, length * 0.83]) {
-          part(frame, box, thresholdMaterial, x, 0.008, side * (thickness / 2 + 0.16), 0.058, 0.008, 0.14);
+        part(frame, box, thresholdMaterial, center, 0.008, side * (thickness / 2 + 0.08), length * 0.87, 0.008, 0.048);
+        for (const offset of [-0.33, 0.33]) {
+          part(frame, box, thresholdMaterial, center + offset * length, 0.008, side * (thickness / 2 + 0.16), 0.058, 0.008, 0.14);
         }
       }
       root.add(pivot, frame);
-      return { pivot, jambs, frame, slab, strip, door, vertical, wasOpen: null };
+      return { pivot, jambs, slab, frame, shadowMatrix, strip, door, wasOpen: null };
     });
   }
 
@@ -380,7 +388,6 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   }
 
   function update(world, options, camera, cutawayTargets, mobile) {
-    const { reducedMotion } = options;
     mask.draw(world.player, options.sight);
     const levelChanged = world !== worldRef;
     if (levelChanged) {
@@ -407,7 +414,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
       corridorLights[2].light.visible = !mobile;
       shadowDirty = true;
     }
-    drawColliderFootprints(options.walls);
+    if (showColliders) drawColliderFootprints(movementObstacles(world));
     const cameraX = camera.position.x / UNIT, cameraY = camera.position.z / UNIT;
     function hidesActor(rect, height) {
       for (const target of cutawayTargets) {
@@ -423,16 +430,15 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     }
 
     for (const entry of doorMeshes) {
-      const { door, pivot, jambs, slab, strip, vertical } = entry;
-      const swing = reducedMotion ? Number(door.isOpen) : door.swing;
+      const { door, pivot, jambs, slab, shadowMatrix, strip } = entry;
       if (door.isOpen !== entry.wasOpen) {
         entry.wasOpen = door.isOpen;
-        slab.castShadow = !door.isOpen;
+        const yaw = yawFromHeading(doorLeafPose(door, Number(door.isOpen)).angle);
+        shadowMatrix.makeRotationY(yaw).setPosition(pivot.position).multiply(slab.matrix);
         shadowDirty = true;
       }
-      const eased = swing ** 2 * (3 - 2 * swing);
-      pivot.rotation.y = yawFromHeading((vertical ? 1 - eased : eased) * Math.PI / 2);
-      const heightScale = !door.isOpen && hidesActor(door, 1.44) ? 0.2 : 1;
+      pivot.rotation.y = yawFromHeading(doorLeafPose(door).angle);
+      const heightScale = hidesActor(doorFootprint(door), 1.44) ? 0.2 : 1;
       pivot.scale.y = heightScale;
       jambs.scale.y = heightScale;
       strip.material = door.locked ? doorStatus[door.keyColor] ?? doorStatus.YELLOW : doorStatus.unlocked;
@@ -480,7 +486,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     for (let i = 0; i < corridorLights.length; i++) {
       const entry = corridorLights[i], fixture = i === 2 && mobile ? null : active[i];
       const { light } = entry;
-      light.intensity = fixture ? 12 : 0;
+      light.intensity = fixture ? 3.8 : 0;
       if (!fixture) {
         entry.fixture = null;
         continue;
@@ -488,7 +494,6 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
       if (fixture !== entry.fixture) {
         entry.fixture = fixture;
         placeOnGround(light, fixture, 1.23);
-        light.distance = fixture.radius * UNIT;
         light.color.set(fixtureColor(fixture));
       }
     }

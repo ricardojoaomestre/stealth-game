@@ -100,7 +100,7 @@ flowchart TD
   training[tutorial metrics.detections] --> compromised
 ```
 
-Campaign fail is 2 seconds of continuous `ALERT` + `seesPlayer` (`missionSystem.js`). Tutorial fails on any confirmed detection (`tutorialSystem.js`). Facility alarm is separate (`security.level === FACILITY`) and widens guard cones.
+Campaign fail is 2 seconds of continuous `ALERT` + `seesPlayer` (`missionSystem.js`). Tutorial fails on any confirmed detection (`tutorialSystem.js`). A wall-panel activation or a camera reaching 100% detection starts a 30-second facility alarm (`security.alarmActive`, `security.alarmTimer`). All guards enter alert, pursue the last known position, and cones widen. A guard/camera sighting or a loud disturbance resets the timer. After 30 quiet seconds the alarm stands down and guards drop to `SUSPICIOUS` search.
 
 The debrief attributes campaign capture to the lead that began the uninterrupted exposure; breaking contact clears that attribution. Training uses the first confirmed detection. On extraction, the breakdown is derived from the attempt's metrics independently of the saved rating.
 
@@ -145,7 +145,7 @@ The last-known-position ghost records the last visible pose from guard or camera
 | WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, direct rendering, batched walls, cached directional shadows, local additive glows |
 | Canvas 2D | `#game`, `main.js` | Input surface, screen-space controls and fallback |
 | Pointer / keyboard | `src/core/input.js` | Touch sticks; mouse aim |
-| Web Audio | `src/systems/audioSystem.js` | `AudioContext` or `webkitAudioContext` |
+| Web Audio / Howler | `src/systems/audioSystem.js` | Procedural `AudioContext` fallback; Howler plays `assets/sfx/*` when those files exist |
 | `localStorage` | `levelManager.js`, `audioSystem.js` | Access can throw; catch and continue |
 | `matchMedia` | `main.js` | reduced motion, coarse pointer, portrait |
 | Static hosting | `npm run build` → `dist/` | Relative URLs; serve `index.html` for directory URLs |
@@ -159,7 +159,7 @@ No application APIs, auth, or env vars.
 
 - Missing HUD ID → `createHud` throws on first property access
 - Renamed level `id` → saved progress ignored for that mission
-- `solidObstacles` vs `guardObstacles`: closed doors block player/sight/bullets; guards path through unlocked doors and open them in `clearGuardDoorway`
+- `solidObstacles` gives sight, light and bullets the door's endpoint footprint. `movementObstacles` follows the animated leaf and includes objective desks. `guardObstacles(world, guard)` plans around open leaves and desks, and through doors that guard can operate in `clearGuardDoorway`.
 - `updateMission` exposure uses `world.walls` only when splicing `opensAfter`; door unlocks use `world.doors`
 - Audio stays silent until a user gesture; tests must not require a real `AudioContext`
 - Vitest is `node`: DOM tests mock elements (`src/ui/hud.test.js`)

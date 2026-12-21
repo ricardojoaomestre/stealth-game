@@ -5,6 +5,7 @@ import { createScenario } from '../entities/level.js';
 import { LEVELS } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
+import { movementObstacles, updateDoors } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
 import { updateCqcCandidate } from './playerSystem.js';
 
@@ -37,11 +38,13 @@ describe('guard patrols', () => {
     const collisions = [];
     for (let i = 0; i < 60 / STEP; i++) {
       updateGuards(world, STEP);
+      updateDoors(world, STEP);
+      const obstacles = movementObstacles(world);
       world.guards.forEach((guard, index) => {
         guard.waypoints.forEach((point, waypoint) => {
           if (guard.x === point.x && guard.y === point.y) visited[index].add(waypoint);
         });
-        if (world.walls.some(wall => circleAabb(guard.x, guard.y, GUARD.radius, wall))) collisions.push(index);
+        if (obstacles.some(wall => circleAabb(guard.x, guard.y, GUARD.radius - 1e-6, wall))) collisions.push(index);
       });
     }
     expect(collisions).toEqual([]);
@@ -293,7 +296,7 @@ describe('guard peripheral vision', () => {
   const lamp = (x, y, radius, isOn = true) => ({ x, y, radius, isOn });
 
   it.each([
-    [95, [], true, 1.6],
+    [95, [], true, 0.64],
     [96, [], false, 0],
     [125, [lamp(0, 60, 67)], true, 3.2],
     [126, [lamp(0, 60, 67)], false, 0],

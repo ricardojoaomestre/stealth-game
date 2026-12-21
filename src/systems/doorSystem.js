@@ -1,18 +1,62 @@
-import { BODY_DRAG, DOOR, GUARD, MOVEMENT } from '../config.js';
+import { BODY_DRAG, DOOR, GUARD, LOOP, MOVEMENT } from '../config.js';
 import { circleAabb, clamp, hasLineOfSight, isCirclePathClear } from '../core/math.js';
 import { emitSound } from './acoustics.js';
 
 export const KEY_COLORS = { YELLOW: '#fde047', RED: '#fb7185', CYAN: '#67e8f9' };
 
 export const doorCenter = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
-export const solidObstacles = ({ walls, doors }) =>
-  doors?.length ? [...walls, ...doors.filter(door => !door.isOpen)] : walls;
-export const guardObstacles = ({ walls, doors }) =>
-  doors?.length ? [...walls, ...doors.filter(door => !door.isOpen && (door.locked || door.manualOnly))] : walls;
+const leaves = new WeakMap();
+const verticalDoor = door => door.hinge === 'top' || (door.hinge == null && door.h > door.w);
+
+function doorGeometry(door) {
+  let geometry = leaves.get(door);
+  if (geometry) return geometry;
+  const { x, y, w, h } = door;
+  const vertical = verticalDoor(door);
+  const length = vertical ? h : w, halfThickness = (vertical ? w : h) / 2;
+  // The pin is inset into the first thickness-square at the hinge end.
+  // A 60×12 left-hinged leaf becomes 12×60 at the same top-left; top hinges
+  // turn the opposite way and give the transpose of that example.
+  geometry = {
+    x: x + halfThickness, y: y + halfThickness,
+    closedAngle: vertical ? Math.PI / 2 : 0, turn: vertical ? -Math.PI / 2 : Math.PI / 2,
+    box: { x: -halfThickness, y: -halfThickness, w: length, h: 2 * halfThickness },
+    open: { x, y, w: h, h: w },
+  };
+  leaves.set(door, geometry);
+  return geometry;
+}
+
+export function doorLeafPose(door, swing = door.swing ?? Number(door.isOpen)) {
+  const { x, y, box, closedAngle, turn } = doorGeometry(door);
+  return { x, y, box, angle: closedAngle + swing * turn };
+}
+
+export const doorFootprint = door => door.isOpen ? doorGeometry(door).open : door;
+
+function movingDoorLeaf(door, swing = door.swing ?? Number(door.isOpen)) {
+  if (swing === 0) return door;
+  if (swing === 1) return doorGeometry(door).open;
+  const { x, y, box, angle } = doorLeafPose(door, swing);
+  return { collisionFrame: { x, y, box, cos: Math.cos(angle), sin: Math.sin(angle) } };
+}
+
+const collectObstacles = (world, leaves) => leaves.length ? [...world.walls, ...leaves] : world.walls;
+export const solidObstacles = world => collectObstacles(world, (world.doors ?? []).map(doorFootprint));
+export const movementObstacles = world => collectObstacles(world, [
+  ...(world.doors ?? []).map(door => movingDoorLeaf(door)), ...(world.mission?.deskColliders ?? []),
+]);
+
+const canGuardOpen = (world, guard, door) => !door.manualOnly && (!door.locked ||
+  (door.keyColor && (world.security?.alarmActive === true || guard?.state === 'ALERT')));
+export const guardObstacles = (world, guard) => collectObstacles(world, [
+  ...(world.doors ?? []).filter(door => door.isOpen || !canGuardOpen(world, guard, door)).map(doorFootprint),
+  ...(world.mission?.deskColliders ?? []),
+]);
 
 export function createDoors(doors = []) {
   return doors.map(spec => ({
-    isOpen: false, locked: false, keyColor: null, ...spec,
+    isOpen: false, locked: false, keyColor: null, unlockedByPlayer: false, ...spec,
     swing: spec.isOpen ? 1 : 0, playerOpened: false, openedBy: null, closeIn: DOOR.closeDelay,
   }));
 }
@@ -27,15 +71,23 @@ export function doorCandidate(world, accepts) {
     const closestX = clamp(player.x, door.x, door.x + door.w);
     const closestY = clamp(player.y, door.y, door.y + door.h);
     const distance = Math.hypot(player.x - closestX, player.y - closestY);
-    if (distance > nearest || (accepts && !accepts(door)) || !hasLineOfSight(player.x, player.y, closestX, closestY,
-      obstacles.filter(wall => wall !== door))) continue;
+    const vertical = verticalDoor(door);
+    // At a jamb, aim just inside the aperture so a ray ending exactly on
+    // the connected wall doesn't incorrectly hide the door interaction.
+    const rayX = vertical ? closestX : clamp(closestX, door.x + 0.1, door.x + door.w - 0.1);
+    const rayY = vertical ? clamp(closestY, door.y + 0.1, door.y + door.h - 0.1) : closestY;
+    if (distance > nearest || (accepts && !accepts(door)) || !hasLineOfSight(player.x, player.y, rayX, rayY,
+      obstacles.filter(wall => wall !== doorFootprint(door)))) continue;
     best = door;
     nearest = distance;
   }
   return best;
 }
 
+const temporaryKeycardAccess = door => !!(door.openedBy && door.keyColor && !door.unlockedByPlayer);
+
 export function doorAction(world, door) {
+  if (temporaryKeycardAccess(door) && world.player.keycards?.has(door.keyColor)) return 'UNLOCK';
   if (door.isOpen) return 'CLOSE';
   if (!door.locked) return 'OPEN';
   return world.player.keycards?.has(door.keyColor) ? 'UNLOCK' : 'LOCKED';
@@ -46,6 +98,23 @@ function doorwayOccupied({ player, guards, bodies = [] }, door) {
     (player.lunge && !isCirclePathClear(player.x, player.y, player.lunge.x, player.lunge.y, player.radius, [door])) ||
     guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, door)) ||
     bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, door));
+}
+
+function closeDoor(door) {
+  if (temporaryKeycardAccess(door)) door.locked = true;
+  door.isOpen = false;
+  door.openedBy = null;
+}
+
+function doorwaySide(door, point) {
+  const center = doorCenter(door);
+  return Math.sign(verticalDoor(door) ? point.x - center.x : point.y - center.y);
+}
+
+function withinSwingReach(door, actor) {
+  const { x, y, box } = doorGeometry(door);
+  const sweepRadius = Math.hypot(box.x + box.w, box.h / 2);
+  return Math.hypot(actor.x - x, actor.y - y) <= sweepRadius + GUARD.radius + 3;
 }
 
 export function canOperateDoor(world, door, action = doorAction(world, door)) {
@@ -64,10 +133,13 @@ export function interactDoor(world, door = doorCandidate(world)) {
     return true;
   }
   if (!canOperateDoor(world, door, action)) return true;
-  door.locked = false;
-  door.isOpen = action !== 'CLOSE';
-  door.openedBy = null;
-  if (door.isOpen) door.playerOpened = true;
+  if (action === 'CLOSE') closeDoor(door);
+  else {
+    if (action === 'UNLOCK') door.unlockedByPlayer = true;
+    door.locked = false;
+    door.isOpen = door.playerOpened = true;
+    door.openedBy = null;
+  }
   if (loud) {
     const { x, y } = doorCenter(door);
     emitSound(world, x, y, DOOR.noiseRadius, 'door');
@@ -76,33 +148,106 @@ export function interactDoor(world, door = doorCandidate(world)) {
   return true;
 }
 
-// Navigation plans through ordinary doors, but movement still has to open them.
-export function clearGuardDoorway(world, guard, x, y) {
+// Navigation plans through operable doors. Movement waits for the physical
+// panel to swing clear, or replans if an endpoint slab blocks the route.
+export function clearGuardDoorway(world, guard, x, y, goal) {
+  const clear = obstacle => isCirclePathClear(guard.x, guard.y, x, y, GUARD.radius, [obstacle]);
+  let waiting = false;
   for (const door of world.doors ?? []) {
-    if (door.isOpen || isCirclePathClear(guard.x, guard.y, x, y, GUARD.radius, [door])) continue;
-    if (door.locked || door.manualOnly) return false;
-    door.isOpen = true;
-    door.openedBy = guard;
-    door.closeIn = DOOR.closeDelay;
+    const approaching = !door.isOpen && withinSwingReach(door, guard) &&
+      !isCirclePathClear(guard.x, guard.y, goal.x, goal.y, GUARD.radius, [door]);
+    if (!door.isOpen && (approaching || !clear(door))) {
+      if (!canGuardOpen(world, guard, door)) return 'blocked';
+      door.isOpen = true;
+      door.locked = false;
+      door.openedBy = guard;
+      door.approachSide = doorwaySide(door, guard);
+      door.closeIn = temporaryKeycardAccess(door) ? DOOR.keycardCloseDelay : DOOR.closeDelay;
+      world.audio?.playDoor(true, false);
+    }
+    if (door.isOpen && door.openedBy === guard && door.swing < 1) {
+      waiting = true;
+      continue;
+    }
+    if (!clear(movingDoorLeaf(door))) {
+      if (door.swing === Number(door.isOpen)) return 'blocked';
+      waiting = true;
+    }
   }
-  return true;
+  return waiting ? 'waiting' : 'clear';
 }
 
 export function dropKeycard(world, { x, y, carriesKey }) {
   if (carriesKey) (world.keycards ??= []).push({ x, y, color: carriesKey });
 }
 
+function advanceSwing(world, door, dt) {
+  const target = Number(door.isOpen);
+  const start = door.swing ?? target;
+  if (start === target) return;
+  const end = Math.abs(target - start) <= dt / DOOR.swingTime + 1e-9 ? target :
+    start + Math.sign(target - start) * dt / DOOR.swingTime;
+  const steps = Math.max(1, Math.ceil(Math.abs(end - start) * DOOR.swingTime / LOOP.step - 1e-9));
+  const { player } = world;
+  const actors = [[player, player.radius], ...world.guards.map(guard => [guard, GUARD.radius]),
+    ...(world.bodies ?? []).map(body => [body, BODY_DRAG.radius])];
+  const obstacles = [...world.walls, ...(world.mission?.deskColliders ?? []),
+    ...(world.doors ?? []).filter(other => other !== door).map(other => movingDoorLeaf(other))];
+  for (let i = 1; i <= steps; i++) {
+    const swing = i === steps ? end : start + (end - start) * (i / steps);
+    const leaf = movingDoorLeaf(door, swing);
+    const pushes = [];
+    for (const [actor, radius] of actors) {
+      if (actor === player && player.lunge &&
+          !isCirclePathClear(actor.x, actor.y, player.lunge.x, player.lunge.y, radius, [leaf])) return;
+      const hit = circleAabb(actor.x, actor.y, radius, leaf);
+      if (!hit) continue;
+      const x = actor.x + hit.nx * hit.depth, y = actor.y + hit.ny * hit.depth;
+      // The panel may nudge an actor out of its arc, but must stop before it
+      // would pin them against another solid or push them through it.
+      if (!isCirclePathClear(actor.x, actor.y, x, y, radius, obstacles)) return;
+      pushes.push([actor, x, y]);
+    }
+    for (const [actor, x, y] of pushes) Object.assign(actor, { x, y });
+    door.swing = swing;
+  }
+}
+
+function closingArcOccupied({ player, guards, bodies = [] }, door) {
+  const steps = Math.ceil(DOOR.swingTime / LOOP.step);
+  for (let i = 1; i < steps; i++) {
+    const leaf = movingDoorLeaf(door, i / steps);
+    if (circleAabb(player.x, player.y, player.radius, leaf) ||
+        guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, leaf)) ||
+        bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, leaf))) return true;
+  }
+  return false;
+}
+
 export function updateDoors(world, dt) {
   for (const door of world.doors ?? []) {
-    if (door.isOpen && door.openedBy) {
-      if (door.openedBy.state !== 'PATROL' && world.guards.includes(door.openedBy) || doorwayOccupied(world, door)) {
+    if (door.isOpen && door.openedBy && !door.stayOpen) {
+      const opener = door.openedBy;
+      const guardApproaching = opener.pace > 0 && world.guards.includes(opener) &&
+        doorwaySide(door, opener) === door.approachSide && withinSwingReach(door, opener);
+      if (temporaryKeycardAccess(door)) {
+        if (guardApproaching || world.guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, door))) {
+          door.closeIn = DOOR.keycardCloseDelay;
+        } else {
+          door.closeIn = Math.max(0, door.closeIn - dt);
+          if (door.closeIn <= 1e-9 && !doorwayOccupied(world, door) && !closingArcOccupied(world, door)) {
+            closeDoor(door);
+            world.audio?.playDoor(false, false);
+          }
+        }
+      } else if (guardApproaching || (opener.state !== 'PATROL' && world.guards.includes(opener)) ||
+          doorwayOccupied(world, door)) {
         door.closeIn = DOOR.closeDelay;
-      } else if ((door.closeIn -= dt) <= 1e-9) {
-        door.isOpen = false;
-        door.openedBy = null;
+      } else if ((door.closeIn -= dt) <= 1e-9 && !closingArcOccupied(world, door)) {
+        closeDoor(door);
       }
     }
-    door.swing = clamp((door.swing ?? 0) + (door.isOpen ? dt : -dt) / DOOR.swingTime, 0, 1);
+    advanceSwing(world, door, dt);
   }
 
   const { player, keycards } = world;
@@ -118,27 +263,24 @@ export function updateDoors(world, dt) {
   }
 }
 
-export function drawDoors(ctx, doors, reducedMotion) {
+export function drawDoors(ctx, doors) {
   for (const door of doors) {
-    const { x, y, w, h, hinge, isOpen, locked, keyColor } = door;
-    const vertical = hinge === 'top';
-    const swing = reducedMotion ? Number(isOpen) : door.swing;
-    const eased = swing * swing * (3 - 2 * swing);
-    const length = vertical ? h : w;
-    const thickness = vertical ? w : h;
+    const { x, y, w, h, locked, keyColor } = door;
+    const pose = doorLeafPose(door);
+    const leaf = pose.box;
     ctx.save();
     ctx.strokeStyle = '#52525b';
     ctx.setLineDash([4, 4]);
     ctx.strokeRect(x, y, w, h);
     ctx.setLineDash([]);
-    ctx.translate(x + (vertical ? w / 2 : 0), y + (vertical ? 0 : h / 2));
-    ctx.rotate((vertical ? 1 - eased : eased) * Math.PI / 2);
+    ctx.translate(pose.x, pose.y);
+    ctx.rotate(pose.angle);
     ctx.fillStyle = '#272d37';
     ctx.strokeStyle = KEY_COLORS[keyColor] ?? '#7c90a5';
-    ctx.fillRect(0, -thickness / 2, length, thickness);
-    ctx.strokeRect(0, -thickness / 2, length, thickness);
+    ctx.fillRect(leaf.x, leaf.y, leaf.w, leaf.h);
+    ctx.strokeRect(leaf.x, leaf.y, leaf.w, leaf.h);
     ctx.fillStyle = locked ? ctx.strokeStyle : '#a1a1aa';
-    ctx.fillRect(length - 13, -3, 5, 6);
+    ctx.fillRect(leaf.x + leaf.w - 13, -3, 5, 6);
     ctx.restore();
   }
 }

@@ -120,7 +120,7 @@ describe('environmental lighting', () => {
     expect(ctx.fill).toHaveBeenCalledTimes(calls);
   });
 
-  it('uses 360px lit and 160px hidden, with 2x and 0.55x cone suspicion respectively', () => {
+  it('uses 360px lit and 125px hidden, with 2x and 0.4x cone suspicion respectively', () => {
     function sample(x, isOn) {
       const guard = makeGuard();
       const world = makeWorld({
@@ -133,11 +133,11 @@ describe('environmental lighting', () => {
     }
     expect(sample(360, true).seesPlayer).toBe(true);
     expect(sample(361, true).seesPlayer).toBe(false);
-    expect(sample(160, false).seesPlayer).toBe(true);
-    expect(sample(161, false).seesPlayer).toBe(false);
+    expect(sample(125, false).seesPlayer).toBe(true);
+    expect(sample(126, false).seesPlayer).toBe(false);
     const time = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) *
       (105 - GUARD.closeVisionRange) / (360 - GUARD.closeVisionRange);
-    expect(sample(105, false).suspicion).toBeCloseTo(STEP * 0.55 / time, 8);
+    expect(sample(105, false).suspicion).toBeCloseTo(STEP * 0.4 / time, 8);
     expect(sample(105, true).suspicion).toBeCloseTo(STEP * 2 / time, 8);
   });
 

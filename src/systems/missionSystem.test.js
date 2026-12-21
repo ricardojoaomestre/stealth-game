@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CQC } from '../config.js';
-import { isCirclePathClear } from '../core/math.js';
+import { CQC, DOOR } from '../config.js';
+import { circleAabb, isCirclePathClear } from '../core/math.js';
 import { createScenario } from '../entities/level.js';
 import { getLevel } from '../entities/levels/index.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { throwCoin, updateDistractions } from './distractions.js';
-import { doorCandidate, interactDoor, updateDoors } from './doorSystem.js';
+import { canOperateDoor, doorCandidate, doorFootprint, interactDoor, updateDoors } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
+import { flipLightSwitch } from './lightingSystem.js';
 import { createMission, missionEnded, startObjectiveInteraction, stealthRating, tacticalBreakdown, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
 import { createSecurity, facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
@@ -23,38 +24,42 @@ describe('mission progression', () => {
   it.each([
     {
       level: perimeter, hold: 240,
-      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 145], [740, 145, 1080]],
-      inbound: [[474, 145], [473, 327], [362, 323, 180], [329, 182], [164, 168]],
+      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 391], [474, 145], [704, 145, 1080]],
+      inbound: [[474, 145], [474, 391], [362, 323, 180], [329, 182], [164, 168]],
     },
     {
       level: surveillance, hold: 900,
       outbound: [
         [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 660],
         [818, 639], [1047, 621], [1035, 537, 1140], [1027, 441, 2580], [1020, 380, 60],
-        [1080, 342, 480], [1080, 234], [1080, 132], [1004, 132],
+        [1080, 342, 480], [1080, 234], [1080, 132], [1040, 132],
       ],
       inbound: [
         [1080, 132, 2700], [1080, 234, 60], [1080, 342], [1020, 380], [1027, 441], [1035, 537],
-        [1047, 621], [818, 639, 120], [680, 618, 120], [473, 621], [360, 621], [360, 488],
+        [1047, 621], [818, 639, 120], [680, 618, 1440], [473, 621], [360, 621], [360, 488],
         [275, 468], [275, 285], [185, 285], [185, 180],
       ],
     },
     {
-      level: commandVault, hold: 245,
+      level: commandVault, hold: 245, pauseAfterClosing: true,
       outbound: [
-        [540, 326, 300], [540, 145, 90], [828, 149, 1200], [540, 145, 720], // Hack the terminal.
-        [540, 326, 2700], [333, 358], [333, 504], [182, 504], [182, 795],
-        [428, 795], [439, 689], [542, 689], [667, 688], [667, 586], [951, 586],
-        [950, 744], [1208, 705],
+        // Close the command entry panel to clear the route north to the terminal.
+        [540, 326, 360], [513, 418], [513, 145, 90], [792, 145, 1200], [513, 145, 720],
+        [513, 414, 2790], [465, 340], [333, 358], [333, 504], [369, 504, 0, [455, 668]],
+        [369, 632, 60], [182, 632], [182, 795], [428, 795], [439, 689], [542, 689], [667, 688],
+        // Black out the aisle and use the south wall as cover inside the vault.
+        [667, 586, 0, null, true], [875, 625], [950, 625, 360], [950, 744],
+        [950, 802], [1239, 802], [1239, 722],
       ],
       inbound: [
+        [1239, 802], [950, 802],
         // Lure the aisle guard north, then cross the opening diagonally into shadow.
-        [950, 744], [950, 799], [945, 679, 0, [872, 523]], [947, 615, 20], [667, 688, 320],
-        [542, 689], [439, 689], [428, 795], [182, 795], [182, 504], [333, 504, 2020],
-        [333, 358, 200], [168, 327], [160, 165],
+        [945, 679, 180, [872, 523]], [947, 615, 20], [667, 688, 320], [542, 689], [439, 689],
+        [428, 795], [182, 795], [182, 632], [369, 632], [369, 504, 0, [459, 581]],
+        [333, 504], [333, 358], [168, 327], [160, 165],
       ],
     },
-  ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound }) => {
+  ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound, pauseAfterClosing }) => {
     const world = createScenario({ width: 800, height: 600 }, { level });
     const tick = (x = 0, y = 0, tilt = 0) => {
       updatePlayer(world, { movement: { x, y, tilt, silent: true }, aim: { kind: 'auto' } }, STEP);
@@ -63,24 +68,41 @@ describe('mission progression', () => {
       updateGuards(world, STEP);
       updateDoors(world, STEP);
       updateMission(world, STEP, tilt > 0);
+      if (world.mission.metrics.detections) {
+        const { player, mission } = world;
+        throw new Error(`${mission.firstDetectionCause} detected the player at ${player.x.toFixed(1)}, ` +
+          `${player.y.toFixed(1)} after ${mission.elapsed.toFixed(2)}s`);
+      }
     };
     const wait = frames => { for (let i = 0; i < frames; i++) tick(); };
     const walk = points => {
-      for (const [x, y, delay = 0, bait] of points) {
+      for (const [x, y, delay = 0, bait, switchLight] of points) {
         wait(delay);
         let reached = false;
+        const operated = new Set();
         for (let i = 0; i < 1500; i++) {
           const dx = x - world.player.x;
           const dy = y - world.player.y;
           const distance = Math.hypot(dx, dy);
           if (distance < 5) { reached = true; break; }
-          const door = doorCandidate(world);
-          if (door && !door.isOpen && !isCirclePathClear(world.player.x, world.player.y, x, y, world.player.radius, [door])) {
-            interactDoor(world, door);
+          const clear = rect => isCirclePathClear(world.player.x, world.player.y, x, y, world.player.radius, [rect]);
+          const door = doorCandidate(world, door => !operated.has(door) && canOperateDoor(world, door) &&
+            (door.isOpen ? clear(door) && !clear(doorFootprint(door)) : !clear(door)));
+          if (door) {
+            const closing = door.isOpen;
+            if (interactDoor(world, door)) {
+              operated.add(door);
+              if (closing && pauseAfterClosing) {
+                wait(Math.ceil(DOOR.swingTime / STEP) + 2);
+                continue;
+              }
+            }
           }
           tick(dx / distance, dy / distance, Math.min(1, distance / 20));
         }
-        expect(reached, `reached (${x}, ${y}) at ${world.mission.elapsed.toFixed(2)}s`).toBe(true);
+        const { player } = world;
+        expect(reached, `reached (${x}, ${y}) from (${player.x.toFixed(1)}, ${player.y.toFixed(1)}) at ${world.mission.elapsed.toFixed(2)}s`).toBe(true);
+        if (switchLight) expect(flipLightSwitch(world)).toBe(true);
         if (bait) {
           expect(throwCoin(world, { kind: 'pointer', x: bait[0], y: bait[1] }, { x: 0, y: 0, zoom: 1 })).toBe(true);
         }
@@ -99,10 +121,10 @@ describe('mission progression', () => {
     const { player, mission } = world;
     updateMission(world, 2);
     expect(mission.phase).toBe('OBJECTIVES');
-    player.x = 140.01;
+    player.x = 144.01;
     updateMission(world, 2);
     expect(mission.objectives[0].progress).toBe(0);
-    player.x = 140;
+    player.x = 144;
     for (let i = 0; i < 179; i++) updateMission(world, STEP);
     expect(mission.phase).toBe('OBJECTIVES');
     updateMission(world, STEP);
@@ -117,10 +139,10 @@ describe('mission progression', () => {
   });
 
   it('resets progress on departure, movement intent, residual speed, and grabbing a guard', () => {
-    const world = missionWorld({ player: makePlayer(intel) });
+    const world = missionWorld({ player: makePlayer({ x: intel.x + 36 }) });
     const { player, mission } = world;
     for (const [disrupt, undo, moving] of [
-      [() => { player.x = 141; }, () => { player.x = intel.x; }],
+      [() => { player.x = 145; }, () => { player.x = intel.x + 36; }],
       [() => {}, () => {}, true],
       [() => { player.speed = 16; }, () => { player.speed = 0; }],
       [() => { player.lunge = {}; }, () => { player.lunge = null; }],
@@ -143,6 +165,23 @@ describe('mission progression', () => {
     });
     updateMission(world, 2);
     expect(world.mission.objectives[0].progress).toBe(0);
+  });
+
+  it.each(['HACK', 'SABOTAGE', 'INTEL'])('keeps the %s desk solid while its interaction ring stays walkable', type => {
+    const player = makePlayer({ x: 25 });
+    const mission = createMission([{ ...intel, type }], extraction);
+    const world = makeWorld({ player, mission });
+    const [objective] = mission.objectives;
+    expect(objective.desk).toEqual({ x: 84, y: -10, w: 32, h: 20 });
+    const controls = { movement: { x: 1, y: 0, tilt: 1, silent: true }, aim: { kind: 'auto' } };
+    for (let i = 0; i < 180; i++) updatePlayer(world, controls, STEP);
+    expect(player.x).toBeCloseTo(68);
+    expect(circleAabb(player.x, player.y, player.radius, objective.desk)).toBeNull();
+    expect(startObjectiveInteraction(world, false, type)).toBe(true);
+    updateMission(world, intel.holdTime);
+    expect(mission.phase).toBe('EXTRACT');
+    updatePlayer(world, controls, STEP);
+    expect(player.x).toBeCloseTo(68);
   });
 
   it('lets OPEN settle drift without bypassing the hold or accepting the wrong interaction', () => {

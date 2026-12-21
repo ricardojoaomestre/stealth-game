@@ -155,7 +155,6 @@ function makeMarker(glowMap) {
   });
   part(pillar, diamond, beam, 0, 0.69, 0, 0.047, 0.63, 0.047);
   part(pillar, pillarGeometry, halo, 0, 0.69, 0, 0.24, 1.26, 0.24);
-  const pedestal = part(node, bevel, chassis, 0, 0.07, 0, 0.81, 0.14, 0.56);
   for (const offset of [-0.285, 0.285]) {
     part(frame, box, rim, 0, 0, offset, 0.612, 0.036, 0.035);
     part(frame, box, rim, offset, 0, 0, 0.035, 0.036, 0.57);
@@ -165,15 +164,26 @@ function makeMarker(glowMap) {
   diamondHalo.scale.setScalar(0.67);
   frame.add(diamondHalo);
   node.add(frame, pillar);
-  return { node, frame, rim, core, pedestal, pillar, beam, halo, diamondHalo };
+  return { node, frame, rim, core, pillar, beam, halo, diamondHalo };
 }
 
 function makeDevice() {
   const node = new Group();
+  const gimbal = new Group();
   const lamp = glow(0x76d9ff, 1.55);
-  const housing = part(node, bevel, metal, 0, 0.26, 0, 0.5, 0.25, 0.34);
-  part(node, bevel, lamp, 0.208, 0.355, 0, 0.125, 0.065, 0.175);
-  return { node, housing, lamp };
+  const housing = part(node, bevel, metal, 0, 0.18, 0, 0.22, 0.28, 0.22);
+  part(gimbal, bevel, metal, 0, 0.34, 0, 0.5, 0.22, 0.34);
+  const led = part(gimbal, bevel, lamp, 0.208, 0.40, 0, 0.125, 0.065, 0.175);
+  node.add(gimbal);
+  return { node, gimbal, housing, lamp, led };
+}
+
+function stridePose(node, actor, time, reducedMotion, aiming = false) {
+  const speed = actor.speed ?? actor.pace ?? 0;
+  const moving = !reducedMotion && speed > 8;
+  const bob = moving ? Math.abs(Math.sin(time * (5.4 + speed * 0.035))) * 0.032 * Math.min(1, speed / 90) : 0;
+  node.position.y = bob - (aiming ? 0.05 : 0);
+  node.rotation.z = moving ? Math.min(0.11, speed / 980) : 0;
 }
 
 function makeTarget() {
@@ -189,8 +199,9 @@ function updatePlayerMesh(model, world, aiming, walls, reducedMotion) {
   const recoil = barrelRecoil(juice);
   placeOnGround(model.node, player);
   model.node.rotation.y = heading;
-  model.status.emissiveIntensity = player.isInShadow ? 0.48 : 2.2;
-  model.status.emissive.set(player.isInShadow ? '#539bbe' : '#93eeff');
+  stridePose(model.node, player, world.mission?.elapsed ?? 0, reducedMotion, aiming);
+  model.status.emissiveIntensity = player.isInShadow ? 0.18 : 3.1;
+  model.status.emissive.set(player.isInShadow ? '#42718e' : '#a6f3ff');
   const stretch = reducedMotion ? 0 : JUICE.stretch * Math.min(player.speed / MOVEMENT.maxRunSpeed, 1);
   // Stretch the round hull along world travel, even when the barrel points across the strafe.
   const travel = stretch ? yawFromHeading(Math.atan2(player.vy, player.vx)) - heading : 0;
@@ -241,14 +252,13 @@ export function createEntities3D(scene, glowMap) {
   function marker(point, color, time, size, lift, landmark) {
     const item = markers.take();
     placeOnGround(item.node, point);
-    item.frame.position.y = lift + Math.sin(time * 2.2) * 0.075;
+    item.frame.position.y = lift + Math.sin(time * 2.5) * 0.075;
     item.frame.rotation.set(Math.sin(time * 0.9) * 0.24, Math.PI / 4 + time * 0.44, 0);
     item.frame.scale.setScalar(size);
     item.rim.emissive.set(color);
     item.core.emissive.copy(tint.set(color).lerp(white.color, 0.48));
     item.diamondHalo.material.color.set(color);
-    item.pedestal.visible = landmark === 'INTEL';
-    item.pillar.visible = landmark === 'INTEL' || landmark === 'KEYCARD';
+    item.pillar.visible = landmark === 'KEYCARD';
     if (item.pillar.visible) {
       item.pillar.scale.setScalar(landmark === 'INTEL' ? 1 : 0.7);
       item.beam.emissive.set(color);
@@ -306,6 +316,7 @@ export function createEntities3D(scene, glowMap) {
       const item = guards.take();
       placeOnGround(item.node, guard);
       item.node.rotation.y = yawFromHeading(guard.angle);
+      stridePose(item.node, guard, time, reducedMotion);
       const stunned = guard.stun > 0 || player.lunge?.guard === guard;
       const flashing = guard.hitFlashTimer > 0;
       item.torso.material = flashing ? flash : chassis;
@@ -323,8 +334,9 @@ export function createEntities3D(scene, glowMap) {
       item.material.color.set(body.isInShadow ? '#3d4356' : body.lethal ? '#75505a' : '#6a627d');
     }
     if (!world.tutorial || world.tutorial.extractionReady) for (const objective of mission.objectives) {
-      if (objective.completed || objective.requires.some(id => !mission.completed.has(id)) || !contains(objective)) continue;
-      marker(objective, objective.type === 'SABOTAGE' ? '#ffd988' : '#78d9ff', time, 1, 0.48, objective.type);
+      if (objective.desk || objective.completed || objective.requires.some(id => !mission.completed.has(id)) ||
+          !contains(objective)) continue;
+      marker(objective, '#78d9ff', time, 1, 0.48, objective.type);
     }
     for (const card of world.keycards) {
       if (contains(card)) marker(card, KEY_COLORS[card.color] ?? '#78d9ff', time, 0.61, 0.29, 'KEYCARD');
@@ -338,10 +350,13 @@ export function createEntities3D(scene, glowMap) {
       if (!contains(device)) continue;
       const item = devices.take();
       placeOnGround(item.node, device);
-      item.node.rotation.y = yawFromHeading(device.angle);
+      item.node.rotation.y = 0;
+      item.gimbal.rotation.y = yawFromHeading(device.angle);
       item.housing.material = device.hitFlashTimer > 0 ? flash : metal;
       item.lamp.emissive.set(device.disabled ? '#394158' :
         device.suspicion >= 1 ? '#ff7684' : device.suspicion > 0 ? '#ffd180' : '#74dfff');
+      const blink = reducedMotion || device.disabled ? 1 : 0.35 + 0.65 * (Math.sin(time * 7.5) > 0 ? 1 : 0.15);
+      item.lamp.emissiveIntensity = (device.disabled ? 0.4 : 1.55) * blink;
     }
     for (const target of world.targets) {
       if ((!target.destroyed || target.hitFlashTimer > 0) && contains(target)) {

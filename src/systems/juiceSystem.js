@@ -1,7 +1,7 @@
 import { BODY_DRAG, GUARD, JUICE, MOVEMENT } from '../config.js';
 import { addTrauma } from '../core/camera.js';
 import { clamp, moveCircle, TAU } from '../core/math.js';
-import { solidObstacles } from './doorSystem.js';
+import { movementObstacles } from './doorSystem.js';
 
 export function createJuice() {
   return {
@@ -38,7 +38,7 @@ export function updateKnockbacks(world, dt) {
   function slide(entity, radius) {
     if (!entity.knockback) return;
     const body = { x: entity.x, y: entity.y, radius, ...entity.knockback };
-    moveCircle(body, walls ??= solidObstacles(world), dt);
+    moveCircle(body, walls ??= movementObstacles(world), dt);
     entity.x = body.x;
     entity.y = body.y;
     const friction = Math.exp(-JUICE.floorFriction * dt);
@@ -178,7 +178,7 @@ export function updateJuice(world, dt) {
   const config = JUICE.casing;
   for (const casing of juice.casings) {
     if (casing.flight <= 0) continue;
-    moveCircle(casing, walls ??= solidObstacles(world), dt);
+    moveCircle(casing, walls ??= movementObstacles(world), dt);
     const friction = Math.exp(-config.friction * dt);
     casing.vx *= friction;
     casing.vy *= friction;

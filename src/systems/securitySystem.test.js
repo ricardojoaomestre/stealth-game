@@ -83,10 +83,12 @@ describe('security camera', () => {
     expect(camera.suspicion).toBeGreaterThan(0.95);
     expect(nearby.state).toBe('PATROL');
     updateSecurity(world, STEP);
-    expect(world.security.level).toBe(ALARM_LEVEL.LOCAL);
-    expect(mission.metrics.alarms).toBe(0);
+    expect(world.security.level).toBe(ALARM_LEVEL.FACILITY);
+    expect(world.security.alarmActive).toBe(true);
+    expect(world.security.alarmTimer).toBeCloseTo(SECURITY.alarmDuration);
+    expect(mission.metrics.alarms).toBe(1);
     expect(nearby).toMatchObject({ state: 'ALERT', target: { x: 110, y: 0 } });
-    expect(distant.state).toBe('PATROL');
+    expect(distant.state).toBe('ALERT');
     expect(world.ripples).toMatchObject([{ maxRadius: radius }]);
     world.player.x = 120;
     updateSecurity(world, 0.25);
@@ -101,7 +103,8 @@ describe('security camera', () => {
     run(world, SECURITY.camera.detectionTime, updateSecurity);
     expect(nearby.target.x).toBe(115);
     expect(mission.metrics.detections).toBe(2);
-    expect(world.security.level).toBe(ALARM_LEVEL.LOCAL);
+    expect(world.security.level).toBe(ALARM_LEVEL.FACILITY);
+    expect(world.security.alarmActive).toBe(true);
   });
 
   it('can be shot without a locked aim; shattering alerts only ears in range and does not pulse', () => {
@@ -200,6 +203,8 @@ describe('facility alarm', () => {
     expect(distant.state).toBe('PATROL');
     run(world, 2 * STEP);
     expect(security.level).toBe(ALARM_LEVEL.FACILITY);
+    expect(security.alarmActive).toBe(true);
+    expect(security.alarmTimer).toBeCloseTo(SECURITY.alarmDuration);
     expect(world.mission.metrics.alarms).toBe(1);
     expect(guardVisionHalfArc(world)).toBeCloseTo(GUARD.visionHalfArc * SECURITY.alarmVisionScale);
     expect(security.lastKnownPosition).toEqual({ x: 200, y: 0 });
@@ -282,8 +287,30 @@ describe('facility alarm', () => {
     updateGuards(world, STEP);
     expect(guard.seesPlayer).toBe(false);
     world.security.level = ALARM_LEVEL.FACILITY;
+    world.security.alarmActive = true;
+    world.security.alarmTimer = SECURITY.alarmDuration;
     updateGuards(world, STEP);
     expect(guard.seesPlayer).toBe(true);
+  });
+
+  it('stands the facility alarm down after 30 quiet seconds and resets on a new sighting', () => {
+    const { world, guard, security } = alarmWorld();
+    reachPanel(world, guard);
+    run(world, SECURITY.panel.activationTime);
+    expect(security.alarmActive).toBe(true);
+    world.player.x = -2000;
+    run(world, SECURITY.alarmDuration - 0.2);
+    expect(security.alarmActive).toBe(true);
+    world.player.x = guard.x + 40;
+    world.player.y = guard.y;
+    guard.angle = 0;
+    updateGuards(world, STEP);
+    expect(security.alarmTimer).toBeCloseTo(SECURITY.alarmDuration);
+    world.player.x = -2000;
+    run(world, SECURITY.alarmDuration + STEP);
+    expect(security.alarmActive).toBe(false);
+    expect(security.alarmTimer).toBe(0);
+    expect(world.guards.every(responder => responder.state !== 'ALERT' || responder.seesPlayer)).toBe(true);
   });
 
   it.each(LEVELS)('mounts devices on reachable faces in $id', level => {

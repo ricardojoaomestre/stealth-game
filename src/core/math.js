@@ -10,6 +10,15 @@ export function angleDiff(from, to) {
 export const lerpAngle = (from, to, amount) => from + angleDiff(from, to) * amount;
 
 export function circleAabb(x, y, radius, wall) {
+  const frame = wall.collisionFrame;
+  if (frame) {
+    const dx = x - frame.x, dy = y - frame.y;
+    const { cos, sin, box } = frame;
+    const hit = circleAabb(dx * cos + dy * sin, dy * cos - dx * sin, radius, box);
+    if (!hit) return null;
+    const { nx, ny, depth } = hit;
+    return { nx: nx * cos - ny * sin, ny: nx * sin + ny * cos, depth };
+  }
   const dx = x - clamp(x, wall.x, wall.x + wall.w);
   const dy = y - clamp(y, wall.y, wall.y + wall.h);
   const distance = Math.hypot(dx, dy);
@@ -74,14 +83,24 @@ export function hasLineOfSight(x, y, endX, endY, walls) {
 }
 
 export function isCirclePathClear(x, y, endX, endY, radius, walls) {
+  return walls.every(wall => {
+    const frame = wall.collisionFrame;
+    if (!frame) return clearCircleSegment(x, y, endX, endY, radius, wall);
+    const { x: px, y: py, cos, sin, box } = frame;
+    const dx = x - px, dy = y - py, ex = endX - px, ey = endY - py;
+    return clearCircleSegment(dx * cos + dy * sin, dy * cos - dx * sin,
+      ex * cos + ey * sin, ey * cos - ex * sin, radius, box);
+  });
+}
+
+function clearCircleSegment(x, y, endX, endY, radius, { x: wx, y: wy, w, h }) {
   // A wall padded by a circle is two overlapping strips plus four round corners.
   // A tangent is safe, so leave a small tolerance for a player already sliding along a wall.
   const r = radius - 1e-6;
-  return walls.every(({ x: wx, y: wy, w, h }) =>
-    segmentAabbTime(x, y, endX, endY, { x: wx - r, y: wy, w: w + 2 * r, h }) === Infinity &&
+  return segmentAabbTime(x, y, endX, endY, { x: wx - r, y: wy, w: w + 2 * r, h }) === Infinity &&
     segmentAabbTime(x, y, endX, endY, { x: wx, y: wy - r, w, h: h + 2 * r }) === Infinity &&
     [wx, wx + w].every(cx => [wy, wy + h].every(cy =>
-      segmentCircleTime(x, y, endX, endY, cx, cy, r) === Infinity)));
+      segmentCircleTime(x, y, endX, endY, cx, cy, r) === Infinity));
 }
 
 export function moveCircle(body, walls, dt) {

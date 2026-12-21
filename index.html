@@ -10,7 +10,8 @@
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/",
+        "howler": "https://cdn.jsdelivr.net/npm/howler@2.2.4/+esm"
       }
     }
   </script>
@@ -22,6 +23,7 @@
     <canvas id="game" tabindex="0" aria-label="Stealth Shooter playfield">
       This game requires HTML5 Canvas.
     </canvas>
+    <div id="alert-vignette" aria-hidden="true"></div>
 
     <div class="hud-area">
       <header class="hud" id="game-hud">
@@ -31,6 +33,7 @@
           <span class="badge" id="coin-display">COIN 3</span>
           <span class="badge" id="stealth-status" data-tone="safe">SILENT</span>
           <span class="badge" id="light-status" data-tone="warn">LIT</span>
+          <span class="badge" id="alarm-countdown" data-tone="danger" hidden>ALARM 30</span>
           <span class="badge keycard" id="card-yellow" hidden>YELLOW KEY</span>
           <span class="badge keycard" id="card-red" hidden>RED KEY</span>
           <span class="badge keycard" id="card-cyan" hidden>CYAN KEY</span>

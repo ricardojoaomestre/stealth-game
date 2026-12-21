@@ -5,7 +5,9 @@ import {
   moveCircle, segmentAabbTime, segmentCircleTime, TAU,
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
-import { canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor, solidObstacles } from './doorSystem.js';
+import {
+  canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor, movementObstacles, solidObstacles,
+} from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { flashHit, hitstop, knockBack, shotJuice, sparkImpact, updateRunDust } from './juiceSystem.js';
@@ -182,8 +184,9 @@ function updateDraggedBody(world, walls, dt, previousX, previousY) {
 
 function cqcOpportunity(world, accepts) {
   const { player, guards } = world;
-  const walls = solidObstacles(world);
   if (player.lunge) return null;
+  const walls = solidObstacles(world);
+  const movement = movementObstacles(world);
   let best = null;
   let reach = CQC.reach;
   for (const guard of guards) {
@@ -197,7 +200,7 @@ function cqcOpportunity(world, accepts) {
 
     const x = guard.x - Math.cos(guard.angle) * CQC.grabOffset;
     const y = guard.y - Math.sin(guard.angle) * CQC.grabOffset;
-    if (!isCirclePathClear(player.x, player.y, x, y, player.radius, walls)) continue;
+    if (!isCirclePathClear(player.x, player.y, x, y, player.radius, movement)) continue;
     best = { guard, x, y };
     reach = distance;
   }
@@ -319,7 +322,7 @@ export function updatePlayer(world, controls, dt) {
 
   const { movement, aiming, aim, view, peeking } = controls;
   if (peeking && player.draggedBody) dropBody(world);
-  const walls = solidObstacles(world);
+  const walls = movementObstacles(world);
   const { x, y } = player;
   movePlayer(player, walls, movement, aiming, dt);
   const focusRate = player.speed < AIM.stationarySpeed ? AIM.stationaryRate : AIM.movingRate;
@@ -333,7 +336,7 @@ export function updatePlayer(world, controls, dt) {
   player.angle = lerpAngle(player.angle, angle, damp(turn, dt));
   updateDraggedBody(world, walls, dt, x, y);
   world.aimTarget = resolved?.target ?? null;
-  world.peekCandidate = cornerPeek(player, walls);
+  world.peekCandidate = cornerPeek(player, solidObstacles(world));
   updateFootsteps(world, dt);
   updateRunDust(world, player.x - x, player.y - y);
 }

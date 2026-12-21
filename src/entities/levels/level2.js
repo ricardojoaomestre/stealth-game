@@ -69,10 +69,10 @@ export default {
     {
       x: 1034, y: 352, visionRange: 355, visionHalfAngle: 0.47,
       waypoints: [
-        { x: 1034, y: 352, wait: 0.7 }, { x: 849, y: 352, wait: 0.9 },
-        { x: 849, y: 230, wait: 0.6 }, { x: 700, y: 230, wait: 0.4 },
-        { x: 849, y: 230, wait: 0.6 }, { x: 849, y: 191, wait: 0.4 },
-        { x: 1034, y: 191, wait: 0.8 },
+        { x: 1034, y: 352, wait: 0.7 }, { x: 891, y: 352, wait: 0.9 },
+        { x: 891, y: 230, wait: 0.6 }, { x: 700, y: 230, wait: 0.4 },
+        { x: 891, y: 230, wait: 0.6 }, { x: 891, y: 216, wait: 0.4 },
+        { x: 1034, y: 216, wait: 0.8 },
       ],
     },
   ],

@@ -1,4 +1,4 @@
-import { MOVEMENT, SOUND } from '../config.js';
+import { MOVEMENT, SECURITY, SOUND } from '../config.js';
 import { clamp, damp } from '../core/math.js';
 import { addSuspicion, isGuardActive, rememberPlayerPosition } from './guardAwareness.js';
 
@@ -22,8 +22,13 @@ export function showRipple(world, x, y, maxRadius, kind) {
   world.ripples.push({ x, y, maxRadius, radius: SOUND.rippleStart, color: COLORS[kind] });
 }
 
+const ALARM_DISTURBANCE = new Set(['loud', 'step', 'shout', 'suppressed', 'door', 'shatter', 'glass']);
+
 export function emitSound(world, x, y, maxRadius, kind) {
   showRipple(world, x, y, maxRadius, kind);
+  if (ALARM_DISTURBANCE.has(kind) && world.security?.alarmActive) {
+    world.security.alarmTimer = SECURITY.alarmDuration;
+  }
   const [edge, center] = SOUND.suspicion[kind];
   const point = { x, y };
   let heard = false;

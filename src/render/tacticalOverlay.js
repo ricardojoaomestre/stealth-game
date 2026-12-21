@@ -68,14 +68,14 @@ function drawObjectives(ctx, world, contains, reducedMotion) {
   ctx.fillText(unlocked ? 'EXTRACT' : 'LOCKED', x, y);
   for (const point of mission.objectives) {
     if (point.completed || point.requires.some(id => !mission.completed.has(id))) continue;
-    if (point.type === 'INTEL' && !contains(point)) continue;
-    const color = point.type === 'SABOTAGE' ? '#fde68a' : '#7dd3fc';
-    const label = { SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[point.type] ?? 'INTEL';
+    if (point.desk && !contains(point)) continue;
+    const color = point.desk && point.type !== 'INTEL' ? '#80ebe0' : '#7dd3fc';
+    const label = { HACK: 'HACK', SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[point.type] ?? 'INTEL';
     const { x, y, radius, progress, holdTime } = point;
     ctx.fillStyle = ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
-    ctx.globalAlpha = 0.5;
-    ring(ctx, x, y, radius);
+    ctx.globalAlpha = reducedMotion ? 0.5 : 0.34 + 0.28 * (0.5 + 0.5 * Math.sin(world.mission.elapsed * 2.5));
+    if (!point.desk) ring(ctx, x, y, radius);
     ctx.globalAlpha = 1;
     if (progress > 0) {
       ctx.lineWidth = 3;

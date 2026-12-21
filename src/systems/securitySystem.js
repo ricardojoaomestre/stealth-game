@@ -40,10 +40,19 @@ export function createSecurity(cameras = [], panels = []) {
     level: ALARM_LEVEL.QUIET,
     lastKnownPosition: null,
     sabotage: null,
+    alarmActive: false,
+    alarmTimer: 0,
   };
 }
 
-export const facilityAlarmActive = ({ security }) => security?.level === ALARM_LEVEL.FACILITY;
+export const facilityAlarmActive = ({ security }) =>
+  !!security && (security.alarmActive === true || security.level === ALARM_LEVEL.FACILITY);
+
+export function refreshAlarmTimer(world) {
+  const { security } = world;
+  if (!security?.alarmActive) return;
+  security.alarmTimer = SECURITY.alarmDuration;
+}
 export function guardVisionHalfArc(world, guard, player) {
   const base = guard?.visionHalfAngle ?? GUARD.visionHalfArc;
   const litBonus = player?.isInShadow === false
@@ -59,15 +68,19 @@ function dispatch(world, guard, point, cause) {
 
 function pulseCamera(world, camera) {
   const { security, player } = world;
-  security.level = Math.max(security.level, ALARM_LEVEL.LOCAL);
   rememberPlayerPosition(world, player);
   noteDetection(world, 'camera');
   showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
-  camera.dispatchTargets = new WeakMap();
   for (const guard of world.guards) {
     if (distance(camera, guard) > cameraConfig.pulseRadius) continue;
     dispatch(world, guard, player, 'camera');
-    camera.dispatchTargets.set(guard, guard.target);
+  }
+  activateFacilityAlarm(world, player, 'camera');
+  // Record targets after the facility dispatch so a later camera loss can still
+  // hand off the last sighting without clobbering a newer guard lead.
+  camera.dispatchTargets = new WeakMap();
+  for (const guard of world.guards) {
+    if (guard.target) camera.dispatchTargets.set(guard, guard.target);
   }
 }
 
@@ -97,6 +110,7 @@ function updateCamera(world, camera, dt) {
     return;
   }
   camera.suspicion = Math.min(1, camera.suspicion + dt / cameraConfig.detectionTime);
+  refreshAlarmTimer(world);
   if (camera.suspicion >= 1 - 1e-9) {
     camera.suspicion = 1;
     if (!camera.latched) {
@@ -126,7 +140,7 @@ export function disableCamera(world, camera) {
 export function findAlarmRun(world, guard) {
   if (!guard.target) return null;
   const threatDistance = distance(guard, guard.target);
-  const obstacles = guardObstacles(world);
+  const obstacles = guardObstacles(world, guard);
   let best = null;
   let bestDistance = Infinity;
   for (const panel of world.security?.panels ?? []) {
@@ -146,16 +160,45 @@ export function findAlarmRun(world, guard) {
   return best;
 }
 
-export function triggerFacilityAlarm(world, guard) {
-  if (!canUseAlarm(world, guard.alarmRun.panel)) return;
+function activateFacilityAlarm(world, point, cause) {
   const { security, mission } = world;
+  const first = !security.alarmActive;
+  security.alarmActive = true;
+  security.alarmTimer = SECURITY.alarmDuration;
   security.level = ALARM_LEVEL.FACILITY;
-  if (mission) mission.metrics.alarms++;
-  const point = security.lastKnownPosition ?? guard.target;
+  if (first && mission) mission.metrics.alarms++;
+  const lead = security.lastKnownPosition ?? point;
+  if (!lead) return;
   for (const responder of world.guards) {
     responder.alarmRun = null;
-    dispatch(world, responder, point, 'alarm');
+    dispatch(world, responder, lead, cause);
   }
+}
+
+function standDownAlarm(world) {
+  const { security } = world;
+  security.alarmActive = false;
+  security.alarmTimer = 0;
+  security.level = ALARM_LEVEL.LOCAL;
+  const point = security.lastKnownPosition;
+  for (const guard of world.guards) {
+    if (guard.seesPlayer || guard.state !== 'ALERT') continue;
+    guard.state = 'SUSPICIOUS';
+    guard.suspicion = Math.max(GUARD.suspiciousThreshold, 0.7);
+    guard.confirmedDetection = false;
+    guard.alarmRun = null;
+    if (point) setGuardTarget(guard, point, 'dispatch', true);
+    world.audio?.playGuardSuspicious();
+  }
+}
+
+export function triggerFacilityAlarm(world, guard) {
+  if (!canUseAlarm(world, guard.alarmRun.panel)) return;
+  activateFacilityAlarm(world, securityLead(world, guard), 'alarm');
+}
+
+function securityLead(world, guard) {
+  return world.security.lastKnownPosition ?? guard.target;
 }
 
 function inSabotageRange(world, panel) {
@@ -195,6 +238,10 @@ export function startSabotage(world, panel = sabotageCandidate(world)) {
 export function updateSecurity(world, dt) {
   const { security } = world;
   if (!security) return;
+  if (security.alarmActive) {
+    security.alarmTimer = Math.max(0, security.alarmTimer - dt);
+    if (security.alarmTimer <= 1e-9) standDownAlarm(world);
+  }
   const { sabotage } = security;
   if (sabotage) {
     if (!canUseAlarm(world, sabotage.panel) || !inSabotageRange(world, sabotage.panel)) {

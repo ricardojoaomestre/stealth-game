@@ -121,6 +121,8 @@ export function createHud(root = document, { audio } = {}) {
   const stealth = byId('stealth-status');
   const lightStatus = byId('light-status');
   const alert = byId('alert-status');
+  const vignette = byId('alert-vignette');
+  const countdown = byId('alarm-countdown');
   const focus = byId('focus-status');
   const actions = Object.fromEntries(['fire', 'peek', 'coin', 'reload', 'interact']
     .map(name => [name, { button: byId(`btn-${name}`), prompt: byId(`key-${name}`) }]));
@@ -333,6 +335,10 @@ export function createHud(root = document, { audio } = {}) {
       const suspicious = guards.some(guard => guard.state === 'SUSPICIOUS');
       const loud = isFootstepLoud(player);
       const alarm = facilityAlarmActive(world);
+      const threat = alarm ? 'ALARM' : exposed || alerted ? 'ALERT' : suspicious ? 'SUSPICIOUS' : 'CALM';
+      if (vignette.dataset.level !== threat) vignette.dataset.level = threat;
+      countdown.hidden = !alarm;
+      if (alarm) badge(countdown, `ALARM ${Math.ceil(security?.alarmTimer ?? 0)}`);
       const playing = !missionEnded(mission);
       root.documentElement?.classList.toggle('using-touch', !!touch);
       const showGuide = !!training && playing;

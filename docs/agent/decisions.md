@@ -75,7 +75,7 @@ Compact ADRs grounded in the current tree and git history. Add a new record when
 ## ADR-011: Zero production dependencies
 
 - **Context:** `package.json` lists only Vite and Vitest as devDependencies. SFX is procedural, no audio files.
-- **Decision:** Do not add runtime packages for rendering, state, or sound unless the constraint is revisited.
+- **Decision:** Do not add npm runtime packages for rendering, state, or sound. Three.js and Howler load from the pinned jsDelivr import map; Howler falls back to the procedural Web Audio engine when a sample file is missing.
 - **Consequences:** `npm ci` is enough for tooling. Static hosting needs no Node at runtime.
 - **Trade-offs:** More hand-written engine code.
 

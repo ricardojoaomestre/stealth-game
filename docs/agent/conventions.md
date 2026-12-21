@@ -58,8 +58,10 @@ world.audio?.playReload();
 Obstacles:
 
 ```js
-export const solidObstacles = ({ walls, doors }) =>
-  doors?.length ? [...walls, ...doors.filter(door => !door.isOpen)] : walls;
+export const solidObstacles = ({ walls, doors }) => {
+  const closed = (doors ?? []).filter(door => door.isOpen === false);
+  return closed.length ? [...walls, ...closed] : walls;
+};
 ```
 
 Use `solidObstacles` for player movement, sight, bullets, and peek. Use `guardObstacles` for guard pathing.

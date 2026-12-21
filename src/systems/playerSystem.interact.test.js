@@ -19,7 +19,7 @@ describe('contextual action selection', () => {
       ...createLighting([{ id: 'bulb', x: 0, y: 16, radius: 48 }],
         [{ id: 'switch', x: 30, y: -12, targetLightIds: ['bulb'] }]),
       security: createSecurity([], [{ x: 20, y: 0 }]),
-      mission: createMission([terminal, intel], { x: 500, y: 0 }),
+      mission: createMission([{ ...terminal, y: -37 }, { ...intel, y: 37 }], { x: 500, y: 0 }),
     });
     expect([...contextualActions(world)].map(action => action.label))
       .toEqual(['TAKEDOWN', 'SABOTAGE', 'HACK', 'OPEN', 'COLLECT', 'LIGHT', 'DRAG']);

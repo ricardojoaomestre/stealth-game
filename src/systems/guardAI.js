@@ -1,4 +1,4 @@
-import { AIM, CQC, GUARD, GUARD_FOOTSTEP, LIGHTING, SECURITY, SOUND } from '../config.js';
+import { AIM, CQC, GUARD, GUARD_FOOTSTEP, SECURITY, SOUND } from '../config.js';
 import { angleDiff, clamp, damp, hasLineOfSight, lerpAngle, segmentAabbTime, TAU } from '../core/math.js';
 import { visionSample } from '../core/vision.js';
 import { emitSound, isFootstepLoud } from './acoustics.js';
@@ -8,8 +8,12 @@ import {
 } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
 import { startLkpSearch, trackPlayerSight } from './juiceSystem.js';
-import { guardDetectionRange, restoreLightSwitch, shareActiveLightPool, updateConcealment } from './lightingSystem.js';
-import { canUseAlarm, findAlarmRun, guardVisionHalfArc, triggerFacilityAlarm } from './securitySystem.js';
+import {
+  guardDetectionRange, guardSuspicionScale, restoreLightSwitch, shareActiveLightPool, updateConcealment,
+} from './lightingSystem.js';
+import {
+  canUseAlarm, facilityAlarmActive, findAlarmRun, guardVisionHalfArc, refreshAlarmTimer, triggerFacilityAlarm,
+} from './securitySystem.js';
 import { playerCanSee } from './visibilitySystem.js';
 
 export function visibleGuards(world, range = AIM.range) {
@@ -59,9 +63,10 @@ function walkRoute(world, guard, route, speed, dt) {
       const travelTime = distance / guard.pace;
       const step = Math.min(dt, travelTime);
       const ratio = step / travelTime;
-      if (!clearGuardDoorway(world, guard, guard.x + dx * ratio, guard.y + dy * ratio)) {
+      const doorway = clearGuardDoorway(world, guard, guard.x + dx * ratio, guard.y + dy * ratio, point);
+      if (doorway !== 'clear') {
         guard.pace = 0;
-        return -1;
+        return doorway === 'waiting' ? 0 : -1;
       }
       guard.angle = lerpAngle(guard.angle, Math.atan2(dy, dx), damp(GUARD.trackingTurn, step));
       if (step < travelTime) {
@@ -197,6 +202,12 @@ function updateResponse(world, guard, walls, dt) {
     // Keep the full alert during the LKP sweep, then step down into a suspicious scan.
     const excess = response.scanTime - duration;
     if (excess >= -1e-9) {
+      if (facilityAlarmActive(world)) {
+        const point = world.security.lastKnownPosition ?? target;
+        setGuardTarget(guard, point, 'alarm', true);
+        guard.response = null;
+        return;
+      }
       guard.state = 'SUSPICIOUS';
       guard.suspicion = Math.max(GUARD.suspiciousThreshold, 1 - Math.max(1e-9, GUARD.suspicionDecay * excess));
       guard.confirmedDetection = false;
@@ -237,7 +248,7 @@ function updateAlarmRun(world, guard, dt) {
   return true;
 }
 
-function leaveFootstepEcho(world, guard, x, y, walls) {
+function leaveFootstepEcho(world, guard, x, y) {
   const moved = Math.hypot(guard.x - x, guard.y - y);
   if (moved <= 1e-6) return;
   guard.footstepDistance = (guard.footstepDistance ?? 0) - moved;
@@ -249,9 +260,8 @@ function leaveFootstepEcho(world, guard, x, y, walls) {
   const distance = Math.hypot(dx, dy);
   if (distance > GUARD_FOOTSTEP.range || distance <= 1e-6) return;
   let seam = Infinity;
-  for (const wall of walls) {
-    // A guard may have opened a door during this movement step.
-    if (!wall.isOpen) seam = Math.min(seam, segmentAabbTime(player.x, player.y, guard.x, guard.y, wall));
+  for (const wall of solidObstacles(world)) {
+    seam = Math.min(seam, segmentAabbTime(player.x, player.y, guard.x, guard.y, wall));
   }
   if (seam >= 1) return;
   // Place the ripple just in front of the occluder, facing the listener. It
@@ -263,13 +273,29 @@ function leaveFootstepEcho(world, guard, x, y, walls) {
   });
 }
 
+const cachedNavigation = new WeakMap();
+
+function navigationFor(world, guard) {
+  const walls = guardObstacles(world, guard);
+  const previous = cachedNavigation.get(guard);
+  if (previous?.length === walls.length && previous.every((wall, i) => wall === walls[i])) return walls;
+  cachedNavigation.set(guard, [...walls]);
+  if (!previous) return walls;
+  // Clearance and the open leaf can change which routes are reachable.
+  if (guard.patrol) guard.patrol.route = null;
+  if (guard.response && (guard.response.route.length || guard.x !== guard.response.goal.x ||
+      guard.y !== guard.response.goal.y)) guard.response = null;
+  guard.alarmRun = null;
+  guard.alarmChecked = false;
+  return walls;
+}
+
 export function updateGuards(world, dt) {
   const { player, guards, bodies = [] } = world;
   const echoes = world.guardFootsteps;
   for (let i = (echoes?.length ?? 0) - 1; i >= 0; i--) {
     if ((echoes[i].age += dt) >= GUARD_FOOTSTEP.lifetime) echoes.splice(i, 1);
   }
-  const navigation = guardObstacles(world);
   updateConcealment(world);
   for (const guard of guards) {
     guard.postX ??= guard.x;
@@ -291,6 +317,7 @@ export function updateGuards(world, dt) {
     const distance = vision?.distance ?? Math.hypot(player.x - guard.x, player.y - guard.y);
     const peripheral = !vision && peripheralSight(world, guard, player, walls, distance);
     guard.seesPlayer = !!vision || peripheral;
+    if (guard.seesPlayer) refreshAlarmTimer(world);
     if (guard.seesPlayer && guard.state !== 'ALERT') {
       let rate = GUARD.peripheralSuspicionRate;
       if (vision) {
@@ -298,9 +325,9 @@ export function updateGuards(world, dt) {
         const depth = clamp((distance - GUARD.closeVisionRange) / Math.max(1, range - GUARD.closeVisionRange), 0, 1);
         const difficulty = Math.max(depth, halfArc ? vision.offset / halfArc : 0);
         const exposureTime = GUARD.closeDetectionTime + (GUARD.edgeDetectionTime - GUARD.closeDetectionTime) * difficulty;
-        rate = (player.isInShadow ? LIGHTING.shadowSuspicionScale : 1) / exposureTime;
+        rate = 1 / exposureTime;
       }
-      if (!player.isInShadow) rate *= LIGHTING.litSuspicionScale;
+      rate *= guardSuspicionScale(player);
       addSuspicion(world, guard, player, 'player', dt * rate);
     } else if (guard.state === 'PATROL') {
       discoverBody(world, guard, bodies, walls, guardVisionHalfArc(world, guard));
@@ -312,11 +339,12 @@ export function updateGuards(world, dt) {
     }
     trackPlayerSight(world, guard, guard.seesPlayer, guard.state === 'PATROL' ? null : guard.state === 'ALERT');
 
+    const navigation = navigationFor(world, guard);
     const { x, y } = guard;
     const closeContact = guard.seesPlayer && distance <= GUARD.alertProximityRange;
     if (closeContact) guard.alarmRun = null;
     if (guard.state === 'ALERT' && !closeContact && updateAlarmRun(world, guard, dt)) {
-      leaveFootstepEcho(world, guard, x, y, walls);
+      leaveFootstepEcho(world, guard, x, y);
       continue;
     }
     if (guard.state === 'PATROL') {
@@ -328,7 +356,7 @@ export function updateGuards(world, dt) {
       updateResponse(world, guard, navigation, dt);
     }
     if (guard.seesPlayer) face(guard, player, dt);
-    leaveFootstepEcho(world, guard, x, y, walls);
+    leaveFootstepEcho(world, guard, x, y);
   }
 
   // Include transitions from hearing, camera dispatch and grazes. Snapshot each step's calls

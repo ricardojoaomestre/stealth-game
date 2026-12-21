@@ -89,11 +89,11 @@ export const CQC = {
 export const LIGHTING = {
   switchReach: 44,
   switchSuspicion: 0.55,
-  shadowRangeScale: 160 / 360,
+  shadowRangeScale: 125 / 360,
   litSuspicionScale: 2,
   litVisionScale: 1.25,
   litVisionMaxBonus: 0.15,
-  shadowSuspicionScale: 0.55,
+  shadowSuspicionScale: 0.4,
   bulbHitRadius: 16,
   shatterRadius: 150,
   sparkDuration: 0.32,
@@ -146,6 +146,7 @@ export const GUARD = {
 
 export const SECURITY = {
   alarmVisionScale: 1.2,
+  alarmDuration: 30,
   camera: {
     range: 380,
     halfArc: radians(24),
@@ -172,7 +173,11 @@ export const SECURITY = {
   },
 };
 
-export const DOOR = { reach: 54, noiseRadius: 140, closeDelay: 2.5, swingTime: 0.24, pickupRadius: 30 };
+export const DOOR = {
+  reach: 54, noiseRadius: 140, closeDelay: 2.5, keycardCloseDelay: 2.2, swingTime: 0.25, pickupRadius: 30,
+};
+
+export const OBJECTIVE_DESK = { width: 32, depth: 20, reach: 44 };
 
 export const SOUND = {
   scuffle: 45,

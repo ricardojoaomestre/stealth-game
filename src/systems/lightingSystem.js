@@ -39,6 +39,9 @@ export function guardDetectionRange(guard, player) {
   return player.isInShadow ? range * LIGHTING.shadowRangeScale : range;
 }
 
+export const guardSuspicionScale = player => player.isInShadow ?
+  LIGHTING.shadowSuspicionScale : LIGHTING.litSuspicionScale;
+
 export function linkedLights(world, control) {
   return (world.lights ?? []).filter(light => !light.broken &&
     (light.switchId === control.id || control.targetLightIds?.includes(light.id)));
@@ -95,6 +98,7 @@ export function shatterLight(world, light) {
   light.isOn = light.shootable = false;
   light.broken = true;
   light.sparks = LIGHTING.sparkDuration;
+  updateConcealment(world);
   emitSound(world, light.x, light.y, LIGHTING.shatterRadius, 'glass');
 }
 

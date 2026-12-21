@@ -64,7 +64,7 @@ export default {
       x: 544, y: 371, visionRange: 365, visionHalfAngle: 0.49,
       waypoints: [
         { x: 544, y: 371, wait: 0.55 }, { x: 802, y: 371, wait: 0.7 },
-        { x: 802, y: 255, wait: 0.8 }, { x: 544, y: 255, wait: 0.65 },
+        { x: 802, y: 253, wait: 0.8 }, { x: 544, y: 253, wait: 0.65 },
       ],
     },
     {

@@ -1,3 +1,4 @@
+import { OBJECTIVE_DESK } from '../config.js';
 import { worldToScreen } from '../core/camera.js';
 import { hasLineOfSight, TAU } from '../core/math.js';
 import { solidObstacles } from './doorSystem.js';
@@ -14,12 +15,19 @@ const FAILURE_REASONS = {
   alarm: 'Facility Alarm Triggered',
 };
 
+export const isDeskObjective = ({ type }) => type === 'HACK' || type === 'SABOTAGE' || type === 'INTEL';
+const isHack = ({ type }) => type === 'HACK' || type === 'SABOTAGE';
+
 export function createMission(objectives, extraction) {
+  const { width: w, depth: h, reach } = OBJECTIVE_DESK;
+  const points = objectives.map(({ requires = [], ...spec }) => {
+    const desk = isDeskObjective(spec) ? { x: spec.x - w / 2, y: spec.y - h / 2, w, h } : null;
+    return { ...spec, requires: [...requires], desk, radius: desk ? reach : OBJECTIVE_RADIUS, progress: 0, completed: false };
+  });
   return {
     phase: objectives.length ? 'OBJECTIVES' : 'EXTRACT',
-    objectives: objectives.map(({ requires = [], ...spec }) => ({
-      ...spec, requires: [...requires], radius: OBJECTIVE_RADIUS, progress: 0, completed: false,
-    })),
+    objectives: points,
+    deskColliders: points.flatMap(point => point.desk ? [point.desk] : []),
     completed: new Set(),
     extraction: { ...extraction },
     exposure: 0,
@@ -51,16 +59,16 @@ export function stealthRating({ detections, kills, alarms }) {
   return detections > 0 || alarms > 0 ? 'OPERATIVE' : kills > 0 ? 'SHADOW' : 'GHOST';
 }
 
-const isAvailable = (mission, objective) =>
+export const isObjectiveAvailable = (mission, objective) =>
   !objective.completed && objective.requires.every(id => mission.completed.has(id));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const objectiveColor = objective => objective.type === 'SABOTAGE' ? '#fde68a' : '#7dd3fc';
+const objectiveColor = objective => isHack(objective) ? '#fde68a' : '#7dd3fc';
 const actionObjective = objective => objective.type === 'DOOR' || objective.type === 'KEYCARD';
 
 function nearestObjective(mission, player, accepts = () => true) {
   let nearest = null;
   for (const objective of mission.objectives) {
-    if (isAvailable(mission, objective) && accepts(objective) &&
+    if (isObjectiveAvailable(mission, objective) && accepts(objective) &&
         (!nearest || distance(player, objective) < distance(player, nearest))) nearest = objective;
   }
   return nearest;
@@ -78,7 +86,8 @@ export function objectiveInReach(world, type, accepts) {
   if (mission.phase !== 'OBJECTIVES' || player.lunge) return null;
   const walls = solidObstacles(world);
   return nearestObjective(mission, player, point => !actionObjective(point) &&
-    (!type || point.type === type) && (!accepts || accepts(point)) && isInside(player, point, walls));
+    (!type || point.type === type || ((type === 'SABOTAGE' || type === 'HACK') && isHack(point))) &&
+    (!accepts || accepts(point)) && isInside(player, point, walls));
 }
 
 export function startObjectiveInteraction(world, moving, type, target = !moving && objectiveInReach(world, type)) {
@@ -123,13 +132,13 @@ export function updateMission(world, dt, moving = false) {
     }
 
     for (const objective of mission.objectives) {
-      if (!isAvailable(mission, objective)) continue;
+      if (!isObjectiveAvailable(mission, objective)) continue;
       if (objective.type === 'DOOR' && world.doors?.some(door => door.id === objective.doorId && door.playerOpened) ||
           objective.type === 'KEYCARD' && player.keycards?.has(objective.keyColor)) complete(objective);
     }
     const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
     const requested = mission.interactionTarget;
-    if (requested && (!settled || !isAvailable(mission, requested) ||
+    if (requested && (!settled || !isObjectiveAvailable(mission, requested) ||
         !isInside(player, requested, solidObstacles(world)))) mission.interactionTarget = null;
     const target = settled && (mission.interactionTarget ?? objectiveInReach(world));
     for (const objective of mission.objectives) {
@@ -141,7 +150,7 @@ export function updateMission(world, dt, moving = false) {
         target.progress = target.holdTime;
         complete(target);
         mission.interactionTarget = null;
-        if (target.type === 'SABOTAGE') world.audio?.playPanelInteract();
+        if (isHack(target)) world.audio?.playPanelInteract();
       }
     }
   } else if ((!world.tutorial || world.tutorial.extractionReady) &&
@@ -229,12 +238,21 @@ export function drawMission(ctx, mission, reducedMotion, visible) {
   ctx.save();
   drawExtraction(ctx, extraction, unlocked, elapsed, reducedMotion);
   for (const objective of objectives) {
-    if (!isAvailable(mission, objective)) continue;
+    if (objective.desk) {
+      if (!visible(objective)) continue;
+      const { x, y, w, h } = objective.desk;
+      ctx.fillStyle = '#172d40';
+      ctx.strokeStyle = '#42647b';
+      ctx.lineWidth = 1;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+    }
+    if (!isObjectiveAvailable(mission, objective)) continue;
     if (objective.type === 'INTEL') {
-      if (visible(objective)) drawIntel(ctx, objective, objectiveColor(objective));
+      drawIntel(ctx, objective, objectiveColor(objective));
       continue;
     }
-    const label = { SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[objective.type] ?? 'INTEL';
+    const label = { HACK: 'HACK', SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[objective.type] ?? 'INTEL';
     drawMarker(ctx, objective, label, objectiveColor(objective), actionObjective(objective) ? 0 :
       objective.progress / objective.holdTime);
   }

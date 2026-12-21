@@ -40,6 +40,37 @@ body {
 
 #scene-3d { pointer-events: none; }
 
+#alert-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+  transition: opacity 0.35s ease, box-shadow 0.35s ease;
+}
+#alert-vignette[data-level="SUSPICIOUS"] {
+  opacity: 1;
+  box-shadow: inset 0 0 55px rgba(245, 158, 11, 0.32);
+  animation: vignettePulse 2.4s ease-in-out infinite;
+}
+#alert-vignette[data-level="ALERT"] {
+  opacity: 1;
+  box-shadow: inset 0 0 75px rgba(239, 68, 68, 0.55);
+  animation: vignettePulse 1.15s ease-in-out infinite;
+}
+#alert-vignette[data-level="ALARM"] {
+  opacity: 1;
+  box-shadow: inset 0 0 95px rgba(220, 38, 38, 0.75);
+  animation: vignettePulse 0.55s ease-in-out infinite;
+}
+@keyframes vignettePulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #alert-vignette { animation: none; }
+}
+
 #game {
   outline: none;
   touch-action: none;
@@ -49,7 +80,7 @@ body {
 #rotate-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2;
+  z-index: 20;
   display: none;
   place-content: center;
   justify-items: center;

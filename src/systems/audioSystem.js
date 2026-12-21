@@ -255,3 +255,117 @@ export function createGameAudio({ browser = globalThis, storage } = {}) {
     },
   };
 }
+
+export const SFX_FILES = {
+  footstep: ['assets/sfx/footstep.mp3', 'assets/sfx/footstep.wav'],
+  gunshot: ['assets/sfx/gunshot.mp3', 'assets/sfx/gunshot.wav'],
+  gunshotLoud: ['assets/sfx/gunshot-loud.mp3', 'assets/sfx/gunshot-loud.wav'],
+  dryFire: ['assets/sfx/dry-fire.mp3', 'assets/sfx/dry-fire.wav'],
+  reload: ['assets/sfx/reload.mp3', 'assets/sfx/reload.wav'],
+  coinToss: ['assets/sfx/coin-toss.mp3', 'assets/sfx/coin-toss.wav'],
+  coinLand: ['assets/sfx/coin-land.mp3', 'assets/sfx/coin-land.wav'],
+  door: ['assets/sfx/door.mp3', 'assets/sfx/door.wav'],
+  keyPickup: ['assets/sfx/key-pickup.mp3', 'assets/sfx/key-pickup.wav'],
+  panel: ['assets/sfx/panel.mp3', 'assets/sfx/panel.wav'],
+  locked: ['assets/sfx/locked.mp3', 'assets/sfx/locked.wav'],
+  takedown: ['assets/sfx/takedown.mp3', 'assets/sfx/takedown.wav'],
+  targetHit: ['assets/sfx/target-hit.mp3', 'assets/sfx/target-hit.wav'],
+  suspicious: ['assets/sfx/suspicious.mp3', 'assets/sfx/suspicious.wav'],
+  alert: ['assets/sfx/alert.mp3', 'assets/sfx/alert.wav'],
+  alarm: ['assets/sfx/alarm.mp3', 'assets/sfx/alarm.wav'],
+};
+
+function loadSample(Howl, sources) {
+  return new Promise(resolve => {
+    const sample = new Howl({
+      src: sources,
+      volume: VOLUME,
+      preload: true,
+      onload: () => resolve(sample),
+      onloaderror: () => {
+        sample.unload();
+        resolve(null);
+      },
+    });
+  });
+}
+
+async function attachHowler(engine, browser) {
+  if (!browser?.document) return;
+  let Howl, Howler;
+  try {
+    ({ Howl, Howler } = await import('howler'));
+  } catch {
+    return;
+  }
+  if (!Howl) return;
+  const samples = {};
+  await Promise.all(Object.entries(SFX_FILES).map(async ([name, sources]) => {
+    samples[name] = await loadSample(Howl, sources);
+  }));
+  const playSample = (name, fallback) => (...args) => {
+    if (engine.muted) return;
+    const sample = samples[name];
+    if (sample) sample.play();
+    else fallback(...args);
+  };
+  const fallback = {
+    playFootstep: engine.playFootstep.bind(engine),
+    playGunshot: engine.playGunshot.bind(engine),
+    playDryFire: engine.playDryFire.bind(engine),
+    playReload: engine.playReload.bind(engine),
+    playCoinToss: engine.playCoinToss.bind(engine),
+    playCoinLand: engine.playCoinLand.bind(engine),
+    playDoor: engine.playDoor.bind(engine),
+    playKeyPickup: engine.playKeyPickup.bind(engine),
+    playPanelInteract: engine.playPanelInteract.bind(engine),
+    playLockedBuzz: engine.playLockedBuzz.bind(engine),
+    playTakedown: engine.playTakedown.bind(engine),
+    playTargetHit: engine.playTargetHit.bind(engine),
+    playGuardSuspicious: engine.playGuardSuspicious.bind(engine),
+    playGuardAlert: engine.playGuardAlert.bind(engine),
+    playAlarmSiren: engine.playAlarmSiren.bind(engine),
+    setMuted: engine.setMuted.bind(engine),
+    reset: engine.reset.bind(engine),
+  };
+  engine.playFootstep = isRunning => { if (isRunning) playSample('footstep', fallback.playFootstep)(isRunning); };
+  engine.playGunshot = suppressed => playSample(suppressed ? 'gunshot' : 'gunshotLoud', fallback.playGunshot)(suppressed);
+  engine.playDryFire = playSample('dryFire', fallback.playDryFire);
+  engine.playReload = playSample('reload', fallback.playReload);
+  engine.playCoinToss = playSample('coinToss', fallback.playCoinToss);
+  engine.playCoinLand = playSample('coinLand', fallback.playCoinLand);
+  engine.playDoor = playSample('door', fallback.playDoor);
+  engine.playKeyPickup = playSample('keyPickup', fallback.playKeyPickup);
+  engine.playPanelInteract = playSample('panel', fallback.playPanelInteract);
+  engine.playLockedBuzz = playSample('locked', fallback.playLockedBuzz);
+  engine.playTakedown = playSample('takedown', fallback.playTakedown);
+  engine.playTargetHit = playSample('targetHit', fallback.playTargetHit);
+  engine.playGuardSuspicious = playSample('suspicious', fallback.playGuardSuspicious);
+  engine.playGuardAlert = playSample('alert', fallback.playGuardAlert);
+  engine.playAlarmSiren = (active = true) => {
+    const sample = samples.alarm;
+    if (!sample) {
+      fallback.playAlarmSiren(active);
+      return;
+    }
+    if (active && !engine.muted) {
+      sample.loop(true);
+      if (!sample.playing()) sample.play();
+    } else sample.stop();
+  };
+  engine.setMuted = value => {
+    fallback.setMuted(value);
+    Howler?.mute?.(engine.muted);
+    if (engine.muted) samples.alarm?.stop();
+  };
+  engine.reset = () => {
+    samples.alarm?.stop();
+    fallback.reset();
+  };
+}
+
+export function createAudioManager(options = {}) {
+  const engine = createGameAudio(options);
+  attachHowler(engine, options.browser ?? globalThis);
+  return engine;
+}
