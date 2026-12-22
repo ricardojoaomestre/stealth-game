@@ -405,7 +405,7 @@ export function fireShot(world, angle, random = Math.random) {
 function leaveBody(world, index, lethal) {
   const [guard] = world.guards.splice(index, 1);
   const { x, y, angle } = guard;
-  const body = { x, y, angle, lethal };
+  const body = { x, y, angle, lethal, sourceGuard: guard };
   (world.bodies ??= []).push(body);
   dropKeycard(world, guard);
   if (world.mission) {

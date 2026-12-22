@@ -1,8 +1,9 @@
 import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LOOP, MOVEMENT } from './config.js';
 import { cameraView, resizeCamera, screenToWorld, updateCamera, updateCameraShake, worldToScreen } from './core/camera.js';
 import { createInput } from './core/input.js';
-import { segmentAabbTime, TAU } from './core/math.js';
+import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
+import { FACING_RING_SEGMENTS, FACING_RING_THICKNESS, facingRingRadius, facingRingStyle, facingRingTip } from './render/facingRing.js';
 import { updateRipples } from './systems/acoustics.js';
 import { createAudioManager } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
@@ -255,7 +256,7 @@ function drawGrid({ x, y }, { width, height }) {
     ctx.moveTo(x, gy);
     ctx.lineTo(x + width, gy);
   }
-  ctx.strokeStyle = '#303844';
+  ctx.strokeStyle = '#35404e';
   ctx.lineWidth = 1;
   ctx.stroke();
 }
@@ -279,7 +280,7 @@ function drawWalls(walls, observer, visible) {
     ctx.fillStyle = seen ? (opensAfter ? '#413324' : '#1e222d') : '#10131c';
     ctx.fillRect(x, y, w, h);
     if (!seen) continue;
-    ctx.fillStyle = opensAfter ? '#806a48' : '#343c4b';
+    ctx.fillStyle = opensAfter ? '#987d53' : '#424e60';
     ctx.fillRect(x, y, w, 2);
     ctx.fillRect(x, y + 2, 1, h - 2);
   }
@@ -372,29 +373,41 @@ function drawBody({ x, y, angle, lethal, isInShadow, dragMark, hitFlashTimer }) 
   ctx.restore();
 }
 
-function drawPlayerAim(player, showCone, walls, recoil) {
-  const locked = isLocked(player);
-  const laserRange = player.radius + (showCone ? 42 : 22);
-  const targetX = player.x + laserRange * Math.cos(player.angle);
-  const targetY = player.y + laserRange * Math.sin(player.angle);
-  let travel = 1;
-  for (const wall of walls) travel = Math.min(travel, segmentAabbTime(player.x, player.y, targetX, targetY, wall));
-  const dot = laserRange * travel - 2;
+const facingRingPath = new Path2D();
+for (let i = 0; i < FACING_RING_SEGMENTS; i++) {
+  const angle = TAU * i / FACING_RING_SEGMENTS;
+  const radius = 1 - FACING_RING_THICKNESS / 2 + facingRingTip(i <= FACING_RING_SEGMENTS / 2 ? angle : angle - TAU);
+  const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
+  if (i === 0) facingRingPath.moveTo(x, y);
+  else facingRingPath.lineTo(x, y);
+}
+facingRingPath.closePath();
 
+function drawPlayerFacingRing(player) {
+  if (player.lunge) return;
+  const radius = facingRingRadius(player);
+  const { outline, fill } = facingRingStyle(isLocked(player));
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
-  if (showCone) {
-    const arc = AIM.coneMin + AIM.coneUnfocused * (1 - player.focus) + player.bloom;
-    wedge(0, 0, AIM.coneRange, 0, arc, locked ? 'rgba(74, 222, 128, 0.22)' : 'rgba(56, 189, 248, 0.14)');
-  }
-  const muzzle = muzzleDistance(player) - recoil;
-  if (dot > muzzle) {
-    ctx.fillStyle = locked ? '#86efac66' : '#fb718566';
-    ctx.fillRect(muzzle, -0.5, dot - muzzle, 1);
-    ctx.fillStyle = locked ? '#bbf7d0' : '#fda4af';
-    ctx.fillRect(dot - 1.5, -1.5, 3, 3);
-  }
+  ctx.scale(radius, radius);
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = '#fff';
+  ctx.globalAlpha = alpha * fill;
+  ctx.fill(facingRingPath);
+  ctx.strokeStyle = '#fff';
+  ctx.globalAlpha = alpha * outline;
+  ctx.lineWidth = FACING_RING_THICKNESS;
+  ctx.stroke(facingRingPath);
+  ctx.restore();
+}
+
+function drawPlayerAim(player) {
+  const arc = AIM.coneMin + AIM.coneUnfocused * (1 - player.focus) + player.bloom;
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+  wedge(0, 0, AIM.coneRange, 0, arc, isLocked(player) ? 'rgba(74, 222, 128, 0.22)' : 'rgba(56, 189, 248, 0.14)');
   ctx.restore();
 }
 
@@ -484,7 +497,7 @@ function drawFlatWorld(options, aim) {
   ctx.beginPath();
   ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h);
   ctx.clip();
-  ctx.fillStyle = '#242a34';
+  ctx.fillStyle = '#2c333f';
   ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   drawGrid(view, worldViewport);
   drawWallShadows(obstacles);
@@ -495,6 +508,7 @@ function drawFlatWorld(options, aim) {
   ctx.clip(sight);
   drawEntityShadow(ctx, player, world.lights, obstacles, player.radius);
   for (const guard of visibleGuards) drawEntityShadow(ctx, guard, world.lights, obstacles, GUARD.radius);
+  drawPlayerFacingRing(player);
   ctx.restore();
 
   // The ghost is a remembered position and remains visible after rounding cover.
@@ -525,7 +539,7 @@ function drawFlatWorld(options, aim) {
     ring(wave.x, wave.y, wave.radius, wave.color, 2);
   }
   ctx.globalAlpha = 1;
-  drawPlayerAim(player, aiming && !cqcCandidate && !player.lunge, obstacles, recoil);
+  if (aiming && !cqcCandidate && !player.lunge) drawPlayerAim(player);
   for (const body of bodies) if (contains(body)) drawBody(body);
   drawKeycards(ctx, world.keycards, contains);
   drawSecurityDevices(ctx, world, motion.matches, contains);
@@ -574,12 +588,13 @@ function render(now) {
   const walls = solidObstacles(world);
   const { sight, contains } = frameSight(player, walls, origin);
   const aiming = input.isAiming();
+  const peeking = input.isPeeking() && !!world.peekCandidate;
   const training = tutorial && !missionEnded(mission) ? tutorialPrompt(world, input.usingTouch) : null;
   const perspective = renderer3D?.available;
   view = cameraView(camera, reducedMotion);
   if (perspective) view = renderer3D.prepareView(view, viewport);
   const aim = input.getAim(now);
-  const options = { contains, origin, walls, sight, aiming, aim, training, reducedMotion, now };
+  const options = { contains, origin, walls, sight, aiming, peeking, aim, training, reducedMotion, now };
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   sceneCanvas.hidden = !perspective;
   if (perspective) {
@@ -592,7 +607,7 @@ function render(now) {
   drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {
-    aiming, peeking: input.isPeeking() && !!world.peekCandidate, moving: input.getMovement().tilt > 0,
+    aiming, peeking, moving: input.getMovement().tilt > 0,
     quickTap: input.quickTap, outerRingFire: input.outerRingFire, training, touch: input.usingTouch,
   }, levels);
   if (!document.hidden) hud.recordFrame(now);

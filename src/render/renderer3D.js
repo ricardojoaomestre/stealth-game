@@ -8,6 +8,7 @@ import { footstepRadius } from '../systems/acoustics.js';
 import { isObjectiveAvailable } from '../systems/missionSystem.js';
 import { createEntities3D } from './entities3D.js';
 import { createGlowTexture } from './proceduralTextures.js';
+import { createCrateTexture } from './textures.js';
 import { createStage3D } from './stage3D.js';
 import { createTacticalCamera, placeOnGround, UNIT, yawFromHeading } from './tacticalCamera.js';
 import { createTacticalOverlay } from './tacticalOverlay.js';
@@ -66,7 +67,7 @@ function createFootstepFeedback(scene) {
   };
 }
 
-function createObjectiveProps(scene) {
+function createObjectiveProps(scene, document) {
   const root = new Group();
   scene.add(root);
   const box = new BoxGeometry();
@@ -78,6 +79,11 @@ function createObjectiveProps(scene) {
   const body = metal(0x293345, 0.28);
   const edge = metal(0x4c6076, 0.32);
   const drive = metal(0x61778e, 0.46);
+  const crate = createCrateTexture(document);
+  const crateCase = new MeshStandardMaterial({
+    ...crate, color: 0xffffff, roughness: 1, metalness: 0.38, bumpScale: 0.018,
+    emissiveMap: crate.map, emissive: 0x8e97a8, emissiveIntensity: 0.22,
+  });
   const signal = color => new MeshBasicMaterial({ color, toneMapped: false });
   const screen = signal(0x102c38), cyan = signal(0x65eaff), green = signal(0x8befbc);
   const idle = signal(0x304952);
@@ -121,7 +127,7 @@ function createObjectiveProps(scene) {
       briefcase = new Group();
       briefcase.position.y = height + 0.11;
       node.add(briefcase);
-      part(briefcase, drive, 0, 0, 0, 0.49, 0.13, 0.31);
+      part(briefcase, crateCase, 0, 0, 0, 0.49, 0.13, 0.31);
       part(briefcase, edge, 0, 0.003, 0, 0.50, 0.027, 0.32);
       part(briefcase, cyan, 0.06, 0.067, 0, 0.20, 0.009, 0.035);
       for (const x of [-0.16, 0.16]) part(briefcase, drive, x, 0, 0.163, 0.045, 0.075, 0.035);
@@ -211,9 +217,10 @@ export function createRenderer3D(canvas, { mobile }) {
   const decals = createTacticalOverlay(document, mobile);
   scene.add(decals.mesh);
   const syncFootsteps = createFootstepFeedback(scene);
-  const syncObjectives = createObjectiveProps(scene);
+  const syncObjectives = createObjectiveProps(scene, document);
   let ratio = 1;
   let width = 0, height = 0;
+  let lastFrame, lastShadowFrame = -Infinity;
   let shadowDirty = true;
   let contextLost = false;
   canvas.addEventListener('webglcontextlost', event => {
@@ -239,15 +246,21 @@ export function createRenderer3D(canvas, { mobile }) {
   }
 
   function draw(world, options, view, viewport) {
+    const dt = lastFrame === undefined ? 1 / 60 : Math.min(0.05, Math.max(0, (options.now - lastFrame) / 1000));
+    lastFrame = options.now;
     placeOnGround(playerLighting, world.player);
     fill.intensity = world.player.isInShadow ? 0.23 : 0.65;
     const visibleGuards = world.guards.filter(options.contains);
     const cutaway = [world.player, ...visibleGuards];
-    if (stage.update(world, options, rig.camera, cutaway, width < 950) || shadowDirty) {
+    const stageChanged = stage.update(world, options, rig.camera, cutaway, width < 950);
+    actors.sync(world, options, visibleGuards, dt);
+    // Keep the batched stage shadow map cached between updates, but refresh it
+    // often enough that animated silhouettes follow the actors across the floor.
+    if (stageChanged || shadowDirty || options.now - lastShadowFrame >= (mobile ? 50 : 1000 / 30)) {
       renderer.shadowMap.needsUpdate = true;
+      lastShadowFrame = options.now;
       shadowDirty = false;
     }
-    actors.sync(world, options, visibleGuards);
     syncObjectives(world, options);
     decals.draw(world, options, view, viewport);
     syncFootsteps(world, options);

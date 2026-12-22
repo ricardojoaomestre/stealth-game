@@ -348,6 +348,7 @@ describe('mission metrics', () => {
     Object.assign(world.player, { ammo: 0, fireCooldown: 0 });
     expect(fireShot(world, 0)).toBe('dry');
     expect(world.bodies).toMatchObject([{ x: 100, lethal: true }]);
+    expect(world.bodies[0].sourceGuard).toBe(guard);
     expect(world.guards).toHaveLength(0);
     expect(world.mission.metrics).toEqual({ detections: 0, kills: 1, shotsFired: 1, takedowns: 0, alarms: 0 });
     expect(stealthRating(world.mission.metrics)).toBe('SHADOW');
@@ -366,6 +367,7 @@ describe('mission metrics', () => {
     expect(world.mission.metrics.takedowns).toBe(0);
     updatePlayer(world, {}, CQC.duration);
     expect(world.bodies).toMatchObject([{ x: 40, lethal: false }]);
+    expect(world.bodies[0].sourceGuard).toBe(guard);
     expect(world.guards).toHaveLength(0);
     expect(world.mission.metrics).toEqual({ detections: 0, kills: 0, shotsFired: 0, takedowns: 1, alarms: 0 });
     expect(stealthRating(world.mission.metrics)).toBe('GHOST');

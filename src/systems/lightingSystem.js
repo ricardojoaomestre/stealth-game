@@ -138,7 +138,7 @@ const stops = (rgb, opacity) =>
   [[0, 1], [0.25, 0.94], [0.5, 0.72], [0.75, 0.31], [0.9, 0.07], [1, 0]]
     .map(([stop, strength]) => [stop, `rgba(${rgb}, ${opacity * strength})`]);
 const carveStops = stops('0, 0, 0', 0.98);
-const warmStops = stops('255, 225, 165', 0.14);
+const warmStops = stops('255, 225, 165', 0.19);
 const ambient = 'rgba(6, 8, 14, 0.92)';
 
 function poolGradient(ctx, { x, y, radius }, colorStops) {
@@ -173,7 +173,7 @@ export function createLightmap(document) {
     ctx.globalCompositeOperation = 'destination-out';
     // Keep unlit walkable floor readable in sight without adding a fake light
     // source. Maps authored without lighting keep a brighter legacy floor.
-    ctx.fillStyle = lights === undefined ? 'rgba(0, 0, 0, 0.86)' : 'rgba(0, 0, 0, 0.5)';
+    ctx.fillStyle = lights === undefined ? 'rgba(0, 0, 0, 0.86)' : 'rgba(0, 0, 0, 0.42)';
     ctx.fillRect(x, y, w, h);
     const pools = [];
     for (const light of lights ?? []) {

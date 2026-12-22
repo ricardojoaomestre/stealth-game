@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, DirectionalLight,
   DynamicDrawUsage, ExtrudeGeometry, Float32BufferAttribute, Group, HemisphereLight, LinearFilter,
-  LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PlaneGeometry, PointLight, Shape, Sprite, SpriteMaterial, Vector4,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -13,7 +13,7 @@ import { linkedLights } from '../systems/lightingSystem.js';
 import { canUseAlarm, facilityAlarmActive } from '../systems/securitySystem.js';
 import { sightGradient } from '../systems/visibilitySystem.js';
 import { createLightPools3D, fixtureColor } from './lightPools3D.js';
-import { createProceduralTextures } from './proceduralTextures.js';
+import { createCrateTexture, createFloorTexture, createWallTexture } from './textures.js';
 import { placeOnGround, UNIT, yawFromHeading } from './tacticalCamera.js';
 
 const MASK_RADIUS = VISIBILITY.fogRadius + 8;
@@ -36,7 +36,7 @@ function createSightMask(document) {
   function shade(material, mode = 'floor') {
     const batchedWalls = mode === 'walls';
     const architecture = batchedWalls || mode === 'architecture';
-    const trimColor = new Color(0x2e3548);
+    const trimColor = new Color(0x384258);
     material.customProgramCacheKey = () => `slate-sight-${mode}`;
     material.onBeforeCompile = shader => {
       shader.uniforms.slateSight = { value: texture };
@@ -62,9 +62,9 @@ function createSightMask(document) {
                 texture2D(slateSight, sightUv - vec2(lip.x, 0.0)).r),
             max(texture2D(slateSight, sightUv + vec2(0.0, lip.y)).r,
                 texture2D(slateSight, sightUv - vec2(0.0, lip.y)).r));
-          gl_FragColor.rgb *= mix(vec3(0.48, 0.49, 0.62), vec3(1.0), max(visible, edge));
+          gl_FragColor.rgb *= mix(vec3(0.40, 0.42, 0.54), vec3(1.0), max(visible, edge));
           ` : mode === 'pool' ? 'gl_FragColor.a *= visible;' :
-    'gl_FragColor.rgb = mix(diffuseColor.rgb * vec3(0.27, 0.28, 0.41), gl_FragColor.rgb, visible);'}
+    'gl_FragColor.rgb = mix(diffuseColor.rgb * vec3(0.23, 0.24, 0.35), gl_FragColor.rgb, visible);'}
         `);
       if (batchedWalls) {
         // Cutaways are view-only. The depth pass still sees the full walls.
@@ -176,21 +176,32 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   const root = new Group();
   scene.add(root);
   // These assets are shared by every level; only the level batches are rebuilt.
-  const textures = createProceduralTextures(document);
+  // Roughness maps are absolute, so material.roughness stays 1 and the map decides the finish.
+  const textures = {
+    floor: createFloorTexture(document),
+    wall: createWallTexture(document),
+    crate: createCrateTexture(document),
+  };
+  // Measured on the extruded walls: side v = 1 + bevel - y, and u is distance in world units.
+  // One tile covers the wall height, with the canvas bottom (the grime) at the floor.
+  for (const texture of Object.values(textures.wall)) {
+    texture.repeat.set(1 / wallHeight, -1 / wallHeight);
+    texture.offset.y = (1 + bevel) / wallHeight;
+  }
   const housing = new RoundedBoxGeometry(1, 1, 1, 2, 0.11);
   const box = new BoxGeometry();
   const floorGeometry = new PlaneGeometry();
-  const floorMaterial = mask.shade(new MeshPhysicalMaterial({
-    ...textures.floor, roughness: 0.38, metalness: 0.25, clearcoat: 0.35, clearcoatRoughness: 0.28,
-    bumpScale: 0.016, emissiveMap: textures.floor.map, emissive: 0xaab4cc, emissiveIntensity: 0.30,
+  const floorMaterial = mask.shade(new MeshStandardMaterial({
+    ...textures.floor, roughness: 1, metalness: 0.06, bumpScale: 0.028,
+    emissiveMap: textures.floor.map, emissive: 0xaab4cc, emissiveIntensity: 0.24,
   }));
   const wallMaterial = mask.shade(new MeshStandardMaterial({
-    ...textures.wall, roughness: 0.72, metalness: 0.18, bumpScale: 0.016,
+    ...textures.wall, roughness: 1, metalness: 0.16, bumpScale: 0.022,
     emissiveMap: textures.wall.map, emissive: 0xb9c0d0, emissiveIntensity: 0.42,
   }), 'walls');
-  const doorMaterial = mask.shade(new MeshPhysicalMaterial({
-    color: 0x30374a, metalness: 0.65, roughness: 0.32,
-    emissive: 0x151b29, emissiveIntensity: 0.48,
+  const doorMaterial = mask.shade(new MeshStandardMaterial({
+    ...textures.crate, color: 0xffffff, roughness: 1, metalness: 0.42, bumpScale: 0.02,
+    emissiveMap: textures.crate.map, emissive: 0x8e97a8, emissiveIntensity: 0.28,
   }), 'architecture');
   const frameMaterial = mask.shade(new MeshStandardMaterial({
     color: 0x738399, metalness: 0.57, roughness: 0.32, emissive: 0x303b4e, emissiveIntensity: 0.55,
@@ -223,7 +234,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   root.add(foundation);
   const lightPools = createLightPools3D(root, mask.shade(new MeshBasicMaterial({
     map: glowMap, vertexColors: true, transparent: true, blending: AdditiveBlending,
-    depthWrite: false, opacity: 0.52, toneMapped: false,
+    depthWrite: false, opacity: 0.65, toneMapped: false,
   }), 'pool'));
   const colliderLines = showColliders ? new LineSegments(new BufferGeometry(), new LineBasicMaterial({
     color: 0x31d5f0, depthTest: false, transparent: true, opacity: 0.8,
@@ -233,12 +244,12 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     root.add(colliderLines);
   }
 
-  const moon = new DirectionalLight(0x8ea4d2, 0.28);
+  const moon = new DirectionalLight(0x8ea4d2, 0.40);
   moon.name = 'Level sun';
   moon.castShadow = true;
   moon.shadow.normalBias = 0.024;
   moon.shadow.bias = -0.00018;
-  scene.add(moon, moon.target, new HemisphereLight(0x8186b5, 0x2a2332, 0.26));
+  scene.add(moon, moon.target, new HemisphereLight(0x8186b5, 0x2a2332, 0.20));
 
   // Keep the shader's light count stable even as individual fixtures go dark.
   const corridorLights = Array.from({ length: 3 }, () => {
@@ -486,7 +497,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     for (let i = 0; i < corridorLights.length; i++) {
       const entry = corridorLights[i], fixture = i === 2 && mobile ? null : active[i];
       const { light } = entry;
-      light.intensity = fixture ? 3.8 : 0;
+      light.intensity = fixture ? 4.65 : 0;
       if (!fixture) {
         entry.fixture = null;
         continue;

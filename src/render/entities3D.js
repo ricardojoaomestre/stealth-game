@@ -1,32 +1,25 @@
 import {
-  AdditiveBlending, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Sprite, SpriteMaterial, TorusGeometry,
+  AdditiveBlending, BoxGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, OctahedronGeometry, RingGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { DISTRACTION, JUICE, MOVEMENT } from '../config.js';
-import { clamp, segmentAabbTime } from '../core/math.js';
+import { CQC, DISTRACTION, GUARD, JUICE } from '../config.js';
+import { clamp } from '../core/math.js';
 import { KEY_COLORS } from '../systems/doorSystem.js';
-import { barrelRecoil, muzzleDistance } from '../systems/juiceSystem.js';
 import { isLocked } from '../systems/playerSystem.js';
+import { FACING_RING_SEGMENTS, FACING_RING_THICKNESS, facingRingRadius, facingRingStyle, facingRingTip } from './facingRing.js';
+import { createHumanoidMesh, updateHumanoidAnimation } from './humanoidFactory.js';
 import { placeOnGround, UNIT, yawFromHeading } from './tacticalCamera.js';
 
 const box = new BoxGeometry();
 const bevel = new RoundedBoxGeometry(1, 1, 1, 2, 0.13);
 const disk = new CylinderGeometry(0.5, 0.5, 1, 32);
-const plane = new PlaneGeometry();
-const angled = new CylinderGeometry(0.38, 0.5, 1, 6);
 const diamond = new OctahedronGeometry(1);
 const pillarGeometry = new CylinderGeometry(0.17, 0.5, 1, 8, 1, true);
 const flareGeometry = new ConeGeometry(1, 1, 5);
 flareGeometry.rotateZ(-Math.PI / 2); // ConeGeometry points +y; every model here faces local +x.
-const arcGeometry = new TorusGeometry(0.32, 0.023, 6, 24, 1.94);
+const flareForward = new Vector3(1, 0, 0);
 const metal = new MeshStandardMaterial({ color: 0x33394c, roughness: 0.42, metalness: 0.48 });
-const chassis = new MeshStandardMaterial({
-  color: 0x222939, roughness: 0.55, metalness: 0.36, emissive: 0x101521, emissiveIntensity: 0.45,
-});
-const silver = new MeshStandardMaterial({
-  color: 0xc3cdd8, metalness: 0.35, roughness: 0.3, emissive: 0x7d91b3, emissiveIntensity: 0.23,
-});
 const flash = new MeshBasicMaterial({ color: 0xfff3e5 });
 const brass = new MeshStandardMaterial({
   color: 0xd1a461, roughness: 0.44, metalness: 0.42, emissive: 0x382919, emissiveIntensity: 0.42,
@@ -34,7 +27,7 @@ const brass = new MeshStandardMaterial({
 const red = new MeshStandardMaterial({ color: 0xc03040, roughness: 0.68, emissive: 0x5d0e1a, emissiveIntensity: 0.34 });
 const white = new MeshStandardMaterial({ color: 0xe7dce1, roughness: 0.65, emissive: 0x626677, emissiveIntensity: 0.31 });
 const tracer = glow(0xffe6a4, 2.1);
-const sharedMaterials = new Set([metal, chassis, silver, flash, brass, red, white, tracer]);
+const sharedMaterials = new Set([metal, flash, brass, red, white, tracer]);
 
 function glow(color, intensity) {
   return new MeshStandardMaterial({ color: 0x171a22, roughness: 0.46, metalness: 0.12, emissive: color, emissiveIntensity: intensity });
@@ -93,54 +86,30 @@ function meshPool(scene, geometry, materialFactory) {
   });
 }
 
-function makePlayer(scene, glowMap) {
+function paintGeometry(geometry) {
+  const vertices = geometry.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i);
+    if (x === 0 && y === 0) continue;
+    const angle = Math.atan2(y, x);
+    const tip = facingRingTip(angle);
+    vertices.setXY(i, x + Math.cos(angle) * tip, y + Math.sin(angle) * tip);
+  }
+  return geometry.rotateX(-Math.PI / 2);
+}
+
+function makeFacingRing(scene) {
   const node = new Group();
-  const model = new Group();
-  const cockpit = new MeshStandardMaterial({ color: 0x151b29, metalness: 0.48, roughness: 0.24 });
-  part(model, disk, chassis, 0, 0.095, 0, 0.77, 0.19, 0.77);
-  part(model, disk, silver, 0, 0.19, 0, 0.71, 0.11, 0.71);
-  part(model, disk, metal, -0.02, 0.27, 0, 0.54, 0.12, 0.54);
-  part(model, disk, cockpit, -0.045, 0.337, 0, 0.39, 0.045, 0.39);
-  const nose = part(model, angled, silver, 0.23, 0.215, 0, 0.37, 0.16, 0.42);
-  nose.rotation.y = Math.PI / 2;
-  const status = glow(0x86eeff, 2.2);
-  const arc = part(model, arcGeometry, status, -0.014, 0.255, 0, 1, 1, 1);
-  arc.rotation.set(-Math.PI / 2, 0, Math.PI - 1.94 / 2);
-  const barrel = part(node, bevel, silver, 0.33, 0.22, 0, 0.39, 0.095, 0.09);
-  const laserMaterial = glow(0xff7185, 2.2);
-  const laser = part(node, box, laserMaterial, 0, 0.235, 0, 1, 0.03, 0.03);
-  const laserHalo = part(laser, plane, new MeshBasicMaterial(haloOptions(glowMap, 0xff7185, 0.46)),
-    0, 0.52, 0, 1.08, 3.8, 1);
-  laserHalo.rotation.x = -Math.PI / 2;
-  const endpoint = part(node, diamond, laserMaterial, 0, 0.235, 0, 0.039, 0.039, 0.039);
-  const endpointHalo = new Sprite(new SpriteMaterial(haloOptions(glowMap, 0xff7185, 0.70)));
-  endpointHalo.scale.setScalar(5);
-  endpoint.add(endpointHalo);
-  node.add(model);
+  const innerRadius = 1 - FACING_RING_THICKNESS;
+  const paint = () => new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, toneMapped: false });
+  const outline = new Mesh(paintGeometry(new RingGeometry(innerRadius, 1, FACING_RING_SEGMENTS)), paint());
+  const fill = new Mesh(paintGeometry(new CircleGeometry(innerRadius, FACING_RING_SEGMENTS)), paint());
+  outline.name = 'player facing ring';
+  fill.name = 'player facing paint';
+  fill.renderOrder = outline.renderOrder = 1;
+  node.add(fill, outline);
   scene.add(node);
-  return { node, model, status, barrel, laserMaterial, laser, laserHalo, endpoint, endpointHalo };
-}
-
-function makeGuard() {
-  const node = new Group();
-  const torso = part(node, angled, chassis, -0.04, 0.21, 0, 0.77, 0.39, 0.79);
-  torso.rotation.y = Math.PI / 2;
-  for (const z of [-0.29, 0.29]) part(node, bevel, metal, -0.08, 0.20, z, 0.49, 0.26, 0.27);
-  const helmet = part(node, bevel, metal, 0.13, 0.40, 0, 0.46, 0.23, 0.43);
-  const visor = glow(0xffce68, 1.85);
-  part(node, bevel, visor, 0.32, 0.49, 0, 0.14, 0.065, 0.31);
-  const rank = part(node, box, red, -0.31, 0.33, 0, 0.09, 0.046, 0.19);
-  return { node, torso, helmet, visor, rank };
-}
-
-function makeBody() {
-  const node = new Group();
-  const material = new MeshStandardMaterial({
-    color: 0x46485a, roughness: 0.73, metalness: 0.14, emissive: 0x242431, emissiveIntensity: 0.58,
-  });
-  const plate = part(node, bevel, material, 0, 0.105, 0, 0.94, 0.19, 0.49);
-  part(node, bevel, chassis, 0.33, 0.12, 0, 0.30, 0.21, 0.38);
-  return { node, plate, material };
+  return { node, outline, fill };
 }
 
 function makeMarker(glowMap) {
@@ -178,14 +147,6 @@ function makeDevice() {
   return { node, gimbal, housing, lamp, led };
 }
 
-function stridePose(node, actor, time, reducedMotion, aiming = false) {
-  const speed = actor.speed ?? actor.pace ?? 0;
-  const moving = !reducedMotion && speed > 8;
-  const bob = moving ? Math.abs(Math.sin(time * (5.4 + speed * 0.035))) * 0.032 * Math.min(1, speed / 90) : 0;
-  node.position.y = bob - (aiming ? 0.05 : 0);
-  node.rotation.z = moving ? Math.min(0.11, speed / 980) : 0;
-}
-
 function makeTarget() {
   const node = new Group();
   const rings = [1, 0.84, 0.62, 0.41, 0.20].map((r, i) =>
@@ -193,61 +154,44 @@ function makeTarget() {
   return { node, rings };
 }
 
-function updatePlayerMesh(model, world, aiming, walls, reducedMotion) {
-  const { player, juice } = world;
-  const heading = yawFromHeading(player.angle);
-  const recoil = barrelRecoil(juice);
-  placeOnGround(model.node, player);
-  model.node.rotation.y = heading;
-  stridePose(model.node, player, world.mission?.elapsed ?? 0, reducedMotion, aiming);
-  model.status.emissiveIntensity = player.isInShadow ? 0.18 : 3.1;
-  model.status.emissive.set(player.isInShadow ? '#42718e' : '#a6f3ff');
-  const stretch = reducedMotion ? 0 : JUICE.stretch * Math.min(player.speed / MOVEMENT.maxRunSpeed, 1);
-  // Stretch the round hull along world travel, even when the barrel points across the strafe.
-  const travel = stretch ? yawFromHeading(Math.atan2(player.vy, player.vx)) - heading : 0;
-  const c = Math.cos(travel), s = Math.sin(travel);
-  const stretchX = 1 + stretch, stretchZ = 1 / stretchX;
-  model.model.matrixAutoUpdate = false;
-  const cross = (stretchZ - stretchX) * c * s;
-  model.model.matrix.set(
-    stretchX * c * c + stretchZ * s * s, 0, cross, 0,
-    0, 1, 0, 0,
-    cross, 0, stretchX * s * s + stretchZ * c * c, 0,
-    0, 0, 0, 1,
-  );
-  model.model.matrixWorldNeedsUpdate = true;
-
-  const muzzle = muzzleDistance(player) - recoil;
-  model.barrel.position.x = (player.radius * 0.55 + muzzle) * UNIT / 2;
-  model.barrel.scale.x = (muzzle - player.radius * 0.55) * UNIT;
-  const range = player.radius + (aiming ? 63 : 48);
-  const tx = player.x + range * Math.cos(player.angle), ty = player.y + range * Math.sin(player.angle);
-  let fraction = 1;
-  for (const wall of walls) fraction = Math.min(fraction, segmentAabbTime(player.x, player.y, tx, ty, wall));
-  const end = range * fraction - 2;
-  const focus = player.focus;
-  const locked = isLocked(player);
-  model.laser.visible = model.endpoint.visible = end > muzzle;
-  model.laser.scale.set(Math.max(0, end - muzzle) * UNIT, 0.032 - focus * 0.012, 0.038 - focus * 0.015);
-  model.laser.position.x = (muzzle + end) * UNIT / 2;
-  model.endpoint.position.x = end * UNIT;
-  model.laserMaterial.emissive.set(locked ? '#94faff' : '#ff818e');
-  model.laserMaterial.emissiveIntensity = 2.2 + focus * 0.85;
-  model.laserHalo.material.color.copy(model.laserMaterial.emissive);
-  model.endpointHalo.material.color.copy(model.laserMaterial.emissive);
+function updateFacingRing({ node, outline, fill }, player) {
+  placeOnGround(node, player, 0.012);
+  node.rotation.y = yawFromHeading(player.angle);
+  node.scale.setScalar(facingRingRadius(player) * UNIT);
+  const style = facingRingStyle(isLocked(player));
+  outline.material.opacity = style.outline;
+  fill.material.opacity = style.fill;
+  node.visible = !player.lunge;
 }
 
 export function createEntities3D(scene, glowMap) {
-  const playerModel = makePlayer(scene, glowMap);
-  const guards = pool(scene, makeGuard), bodies = pool(scene, makeBody), markers = pool(scene, () => makeMarker(glowMap));
+  const facingRing = makeFacingRing(scene);
+  const guardRigs = new Map();
+  const muzzleWorld = new Vector3(), muzzleDirection = new Vector3(), peekLocal = new Vector3();
+  const markers = pool(scene, () => makeMarker(glowMap));
   const devices = pool(scene, makeDevice), targets = pool(scene, makeTarget);
   const casings = meshPool(scene, bevel, () => brass);
   const bullets = meshPool(scene, box, () => tracer);
   const sparks = meshPool(scene, box, () => glow(0xff8c62, 2.8));
   const flare = meshPool(scene, flareGeometry, () => glow(0xffcd94, 4));
-  const pools = [guards, bodies, markers, devices, targets, casings, bullets, sparks, flare];
+  const pools = [markers, devices, targets, casings, bullets, sparks, flare];
   const tint = new Color();
-  let worldRef, bursts = [], hitFlashes = new WeakMap();
+  let worldRef, playerRig, previousMuzzle, previousRecoil, bursts = [], hitFlashes = new WeakMap();
+
+  function getGuardRig(guard) {
+    let rig = guardRigs.get(guard);
+    if (!rig) {
+      rig = createHumanoidMesh({ role: 'guard', palette: guard.rank === 'LIEUTENANT' ? { trim: 0xb78393 } : undefined });
+      guardRigs.set(guard, rig);
+      scene.add(rig);
+    }
+    return rig;
+  }
+
+  function placeActor(rig, actor) {
+    placeOnGround(rig, actor);
+    rig.rotation.y = yawFromHeading(actor.angle);
+  }
 
   function marker(point, color, time, size, lift, landmark) {
     const item = markers.take();
@@ -301,37 +245,73 @@ export function createEntities3D(scene, glowMap) {
     }
   }
 
-  function sync(world, options, visibleGuards) {
+  function sync(world, options, visibleGuards, dt) {
     if (world !== worldRef) {
       worldRef = world;
       for (const group of pools) group.reset();
+      for (const rig of guardRigs.values()) {
+        scene.remove(rig);
+        rig.dispose();
+      }
+      guardRigs.clear();
+      if (playerRig) {
+        scene.remove(playerRig);
+        playerRig.dispose();
+      }
+      playerRig = createHumanoidMesh({ role: 'player', hasSuppressor: world.player.suppressed });
+      scene.add(playerRig);
+      previousMuzzle = undefined;
+      previousRecoil = 0;
       bursts = [];
       hitFlashes = new WeakMap();
     }
-    const { walls, contains, aiming, reducedMotion, now } = options;
+    const { contains, aiming, peeking, origin, reducedMotion, now } = options;
     const { player, mission, juice } = world;
     const time = reducedMotion ? 0 : mission.elapsed;
-    updatePlayerMesh(playerModel, world, aiming && !world.cqcCandidate && !player.lunge, walls, reducedMotion);
+    const gunReady = aiming && !world.cqcCandidate && !player.lunge;
+    const shot = (!!juice.muzzle && juice.muzzle !== previousMuzzle) || juice.recoilTimer > previousRecoil;
+    previousMuzzle = juice.muzzle;
+    previousRecoil = juice.recoilTimer;
+    placeActor(playerRig, player);
+    playerRig.setSuppressor(player.suppressed);
+    if (peeking) {
+      playerRig.worldToLocal(peekLocal.set(origin.x * UNIT, 0, origin.y * UNIT));
+      peekLocal.divideScalar(Math.max(0.10, peekLocal.length()));
+    }
+    updateHumanoidAnimation(playerRig, {
+      vx: player.vx, vy: player.vy,
+      isAiming: gunReady, shot, isInShadow: player.isInShadow, isPeeking: peeking,
+      peekSide: peekLocal.z, peekForward: peekLocal.x,
+      takedown: player.lunge ? Math.max(0.01, player.lunge.elapsed / CQC.duration) : 0, reducedMotion,
+    }, dt);
+    updateFacingRing(facingRing, player);
+
+    for (const rig of guardRigs.values()) rig.visible = false;
     for (const guard of visibleGuards) {
-      const item = guards.take();
-      placeOnGround(item.node, guard);
-      item.node.rotation.y = yawFromHeading(guard.angle);
-      stridePose(item.node, guard, time, reducedMotion);
-      const stunned = guard.stun > 0 || player.lunge?.guard === guard;
-      const flashing = guard.hitFlashTimer > 0;
-      item.torso.material = flashing ? flash : chassis;
-      item.helmet.material = flashing ? flash : metal;
-      item.visor.emissive.set(stunned ? '#c084fc' : guard.state === 'ALERT' ? '#ff6274' :
-        guard.state === 'SUSPICIOUS' ? '#ffe386' : '#ffbd57');
-      item.rank.visible = guard.rank === 'LIEUTENANT';
+      const rig = getGuardRig(guard);
+      rig.visible = true;
+      placeActor(rig, guard);
+      const speed = guard.pace;
+      const isStunned = guard.stun > 0 || player.lunge?.guard === guard;
+      updateHumanoidAnimation(rig, {
+        speed, runBlend: (speed - GUARD.patrolSpeed) / (GUARD.pursuitSpeed - GUARD.patrolSpeed),
+        isStunned, aiState: guard.state, isHit: guard.hitFlashTimer > 0,
+        isAiming: !isStunned && guard.state === 'ALERT' && speed < 8, reducedMotion,
+      }, dt);
     }
     for (const body of world.bodies) {
-      if (!contains(body)) continue;
-      const item = bodies.take();
-      placeOnGround(item.node, body);
-      item.node.rotation.y = yawFromHeading(body.angle);
-      item.plate.material = body.hitFlashTimer > 0 ? flash : item.material;
-      item.material.color.set(body.isInShadow ? '#3d4356' : body.lethal ? '#75505a' : '#6a627d');
+      const key = body.sourceGuard ?? body;
+      const visible = contains(body);
+      const existing = guardRigs.has(key);
+      if (!visible && !existing) continue;
+      const rig = getGuardRig(key);
+      rig.visible = visible;
+      placeActor(rig, body);
+      // Body x/y/angle already ease behind the player and respect walls in the simulation.
+      updateHumanoidAnimation(rig, {
+        isDead: body.lethal, unconscious: !body.lethal, isBeingDragged: body === player.draggedBody,
+        isHit: body.hitFlashTimer > 0, isInShadow: body.isInShadow, reducedMotion,
+      }, existing || body.hitFlashTimer > 0 ? dt : 1);
     }
     if (!world.tutorial || world.tutorial.extractionReady) for (const objective of mission.objectives) {
       if (objective.desk || objective.completed || objective.requires.some(id => !mission.completed.has(id)) ||
@@ -394,14 +374,13 @@ export function createEntities3D(scene, glowMap) {
     targetBursts(world, now, contains, reducedMotion);
     if (juice.muzzle && contains(juice.muzzle)) {
       const muzzle = juice.muzzle;
+      playerRig.muzzle.getWorldPosition(muzzleWorld);
+      muzzleDirection.setFromMatrixColumn(playerRig.muzzle.matrixWorld, 2).normalize();
       for (let i = 0; i < 2; i++) {
         const { node, material } = flare.take();
         const length = muzzle.length * (i ? 0.62 : 1);
-        placeOnGround(node, {
-          x: muzzle.x + Math.cos(muzzle.angle) * length / 2,
-          y: muzzle.y + Math.sin(muzzle.angle) * length / 2,
-        }, 0.245);
-        node.rotation.y = yawFromHeading(muzzle.angle);
+        node.position.copy(muzzleWorld).addScaledVector(muzzleDirection, length * UNIT / 2);
+        node.quaternion.setFromUnitVectors(flareForward, muzzleDirection);
         node.scale.set(length * UNIT, muzzle.width * UNIT * 0.75, muzzle.width * UNIT * (i ? 0.45 : 1));
         material.emissive.set(i ? '#fff1db' : muzzle.color);
         material.emissiveIntensity = (i ? 4.5 : 2.6) * (0.35 + muzzle.life / muzzle.duration);

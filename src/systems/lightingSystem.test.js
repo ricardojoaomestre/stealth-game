@@ -92,7 +92,7 @@ describe('environmental lighting', () => {
     expect(layer.fill.mock.invocationCallOrder[0]).toBeGreaterThan(layer.clip.mock.invocationCallOrder[0]);
     expect(fills.map(({ mode }) => mode)).toEqual(['destination-out', 'destination-out', 'lighter', 'lighter']);
     expect(fills[0].path).toBe(fills[2].path);
-    expect(fills[2].style.addColorStop).toHaveBeenCalledWith(0, 'rgba(255, 225, 165, 0.14)');
+    expect(fills[2].style.addColorStop).toHaveBeenCalledWith(0, 'rgba(255, 225, 165, 0.19)');
     expect(fills[2].style.addColorStop).toHaveBeenLastCalledWith(1, 'rgba(255, 225, 165, 0)');
     expect(scene.drawImage).toHaveBeenCalledWith(canvas, -100, -60, 200, 200);
     lightmap.resize(700, 300);
