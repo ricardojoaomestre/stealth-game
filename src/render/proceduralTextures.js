@@ -1,4 +1,4 @@
-import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
+import { CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 
 function seededRandom(seed) {
   let state = seed >>> 0;
@@ -72,8 +72,13 @@ export function createGlowTexture(document) {
   glow.addColorStop(1, '#fff0');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 64, 64);
-  const map = new CanvasTexture(canvas);
+  // iOS WebGL uploads this canvas as a CanvasTexture with rainbow speckles.
+  // The same pixels in a DataTexture stay smooth, and the falloff is radially
+  // symmetric so the CanvasTexture/DataTexture flipY difference does not matter.
+  const map = new DataTexture(ctx.getImageData(0, 0, 64, 64).data, 64, 64);
+  map.needsUpdate = true;
   map.generateMipmaps = false;
   map.minFilter = LinearFilter;
+  map.magFilter = LinearFilter;
   return map;
 }
