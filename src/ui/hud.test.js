@@ -118,7 +118,7 @@ describe('HUD state', () => {
       hud.update(world, { touch: true }, levels);
     };
     update();
-    expect(el('light-status').textContent).toBe('LIT');
+    expect(el('presence-status').dataset).toMatchObject({ noise: 'silent', concealment: 'lit' });
     expect(el('btn-interact')).toMatchObject({ textContent: 'OPEN', disabled: false });
     expect(el('interact-label').textContent).toBe('OPEN');
     expect(el('interact-secondary-label').textContent).toBe('SWITCH LIGHT');
@@ -128,7 +128,7 @@ describe('HUD state', () => {
     world.lightSwitches.length = 0;
     world.bodies = [{ x: 18, y: 0 }];
     update();
-    expect(el('light-status').textContent).toBe('HIDDEN');
+    expect(el('presence-status').dataset.concealment).toBe('hidden');
     expect(el('btn-interact').textContent).toBe('DRAG');
     expect(el('interact-label').textContent).toBe('DRAG BODY');
     expect(el('key-interact-secondary').hidden).toBe(true);

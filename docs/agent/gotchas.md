@@ -12,8 +12,9 @@
 ## Persistence
 
 - Progress key: `stealth.missionProgress.v1`. Only `{ [levelId]: { completed: true, bestRating } }` records with `completed === true` are loaded.
+- Reach key: `stealth.campaignReach.v1`. **Load Game** opens this furthest reached level. Older saves derive reach from completed missions.
 - Mute key: `stealth.sfxMuted` (`'true'` / `'false'`).
-- New save (empty progress) starts Field Training. Saves that already have progress resume the first incomplete unlocked numbered mission.
+- New save (empty progress) opens the lobby. **New Game** starts Field Training unless skipped. Saves that already have progress can load the furthest reached level.
 - Mission 01 stays selectable even if training is unfinished (`index <= 1`).
 - `recordCompletion` ignores `COMPROMISED` and does not downgrade a better stored rating.
 - Sandbox Unlock All is session-only.
@@ -21,7 +22,7 @@
 ## Simulation traps
 
 - Silent walk cap is `MOVEMENT.silentWalkCap` (88). Footsteps and `LOUD` start only when `player.speed > SOUND.stepThreshold` (88). Walking at the cap is silent.
-- The move stick radius is 76 px. Magnitudes `0.14`–`0.78` stay inside silent walk; sprint needs a 120 ms hold past the dashed 78% ring. The ring itself still walks.
+- The move stick radius is 76 px. Touch movement stays in silent walk at any deflection. Hold **RUN** to sprint. Desktop still uses Shift.
 - `interactDoor` returns `true` for a consumed press even when the door stays locked or a quiet-only door refuses a loud open.
 - `updateMission` fails after 2s of continuous guard `ALERT` sight. Breaking LOS resets `mission.exposure`. Tutorial fails on the first confirmed detection.
 - Cameras can confirm detection and dispatch guards; campaign compromise still keys off guard alert sight unless tutorial handling applies.
@@ -44,8 +45,9 @@
 - INTERACT uses `bindInteract` with a 250 ms debounce and `touchstart` `preventDefault`.
 - LOCKED stays available for buzz feedback; the sim still refuses to open.
 - FIRE stays enabled at 0 ammo while cooldown is 0. While dragging, FIRE and PEEK stay enabled so those actions can drop the body.
-- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-interact`, `#light-status`, `#alert-vignette`, `#alarm-countdown`, `#game`, and summary nodes. HUD tests must mock those selectors.
-- Portrait pause sets `canvas.inert` and `.hud-area.inert` and calls `input.reset()`.
+- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-interact`, `#presence-status`, `#alert-vignette`, `#alarm-countdown`, `#game`, lobby buttons, and summary nodes. HUD tests must mock those selectors.
+- Portrait pause sets `canvas.inert` and `.hud-area.inert` and calls `input.reset()`. The lobby itself may stay in portrait.
+- `?debug=true` shows FPS and the debug mission picker. Player Settings never lists levels.
 
 ## Audio
 
@@ -84,5 +86,5 @@
 | Mission stays locked | Previous level `id` completed? Sandbox off? `LEVELS` order changed? |
 | Guards walk through closed doors | Pathing used `solidObstacles` instead of `guardObstacles`, or door `locked`/`manualOnly` |
 | No sound | Gesture unlock, mute flag, `world.audio` assignment, `AudioContext` support |
-| Phone stuck paused | Viewport still portrait / `rotation-required` |
+| Phone stuck paused | Viewport still portrait / `rotation-required`, or a level start is waiting in `awaiting-landscape` |
 | Progress reset after rename | Level `id` changed; storage still has the old key |

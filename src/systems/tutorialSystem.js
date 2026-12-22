@@ -133,10 +133,10 @@ export function tutorialPrompt(world, touch) {
 
   switch (stage) {
     case 'walk':
-      return show(1, key('Use WASD to walk toward the marker (no Shift).', 'Keep the left stick inside the dashed cyan ring.'),
+      return show(1, key('Use WASD to walk toward the marker (no Shift).', 'Drag the left stick to walk toward the marker.'),
         course.walk, 'WALK');
     case 'run':
-      return show(1, key('Hold Shift with WASD to run.', 'Push the left stick all the way out.'), course.run, 'RUN');
+      return show(1, key('Hold Shift with WASD to run.', 'Hold RUN on the right and drag the left stick.'), course.run, 'RUN');
     case 'movementExit':
       return show(1, 'Walk ahead to Door 1.', doorCenter(door(world, 'movement-gate')), 'WAY FORWARD');
     case 'door':
@@ -157,7 +157,7 @@ export function tutorialPrompt(world, touch) {
       const text = !player.ammo
         ? `Empty mag. ${key('Press R', 'Tap RLD')} to reload.`
         : !player.suppressed
-          ? `Turn on the suppressor ${key('with Q', 'in the Controls menu')}.`
+          ? `Turn on the suppressor ${key('with Q', 'in Settings')}.`
           : `${aim} (${hits}/${world.targets.length} targets).`;
       return show(4, text, player.x < course.range.x - 10 ? course.range : null, 'FIRING LINE');
     }

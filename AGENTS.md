@@ -57,8 +57,8 @@ No `lint`, `typecheck`, or E2E scripts. No CI config in the repo. `TODO: confirm
 - Level `id` values are persistence keys. Do not rename them. Campaign order is `LEVELS` array order.
 - HUD code uses `byId(...)` against `index.html`. Renaming or removing an ID breaks `createHud`.
 - Playfield pointer handling requires `event.target === canvas`. HUD action buttons must keep stopping propagation.
-- Touch portrait pauses the sim (`rotation-required`). Do not resume play in portrait on coarse pointers.
-- `localStorage` keys: `stealth.missionProgress.v1`, `stealth.sfxMuted`. Wrap storage access in try/catch; blocked storage must not stop play.
+- Touch portrait pauses a running mission (`rotation-required`). The lobby may be portrait. Do not start or resume a level in portrait on coarse pointers.
+- `localStorage` keys: `stealth.missionProgress.v1`, `stealth.campaignReach.v1`, `stealth.sfxMuted`. Wrap storage access in try/catch; blocked storage must not stop play.
 - No secrets, env files, or backend. Do not commit `node_modules/` or `dist/`.
 - Commit messages in history are sentence-case, imperative, why-focused. Commit only when asked.
 - After gameplay or HUD changes, run `npm test`. After entry/HTML/build changes, also run `npm run build`.

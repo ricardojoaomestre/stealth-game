@@ -49,7 +49,7 @@ Forbidden:
 
 ## Frame loop
 
-Fixed step `LOOP.step = 1/120`. Frame `dt` is clamped to `LOOP.maxFrame` (0.05). Portrait pause, hidden tab, and first frame zero the accumulator.
+Fixed step `LOOP.step = 1/120`. Frame `dt` is clamped to `LOOP.maxFrame` (0.05). Lobby, settings, portrait pause, hidden tab, and first frame zero the accumulator.
 
 ```
 rAF frame
@@ -76,9 +76,9 @@ Keep this order. Later systems read state written earlier in the same step (door
 ### Boot
 
 1. `createGameAudio()`, `createHud(document, { audio })`, `createInput(canvas, …)`
-2. `createLevelManager(viewport)` loads progress and starts Field Training on a new save, or the first incomplete unlocked numbered mission
-3. `showLevel(false)` assigns `world.audio`, resets input/audio
-4. `hud.bind(input.enqueue, progression, input.setPeekHeld)`
+2. `createLevelManager(viewport)` loads progress. The lobby is shown first; a new save starts Field Training, and **Load Game** opens the furthest reached level
+3. Starting a level on a coarse pointer waits for landscape, then `showLevel(false)` assigns `world.audio` and resets input/audio
+4. `hud.bind(input.enqueue, progression, input.setPeekHeld, input.setRunHeld)`
 5. `requestAnimationFrame(frame)`
 
 ### Input → action
@@ -86,7 +86,7 @@ Keep this order. Later systems read state written earlier in the same step (door
 - Keyboard/mouse/touch live in `src/core/input.js`. Actions queue until `drainActions()`.
 - Playfield `pointerdown` only if `event.target === canvas`.
 - HUD buttons call `enqueue`. Fire/coin capture aim at trigger time.
-- After mission end, only `reset` and `autoLock` actions run.
+- After mission end, only `reset`, `autoLock`, `triggerMode`, `outerRingMode`, and `suppressor` actions run.
 
 ### Detection and fail
 
@@ -116,7 +116,8 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 ### Campaign unlock
 
-- New save starts `LEVELS[0]` (`field-training`)
+- New save starts from the lobby. **New Game** loads `LEVELS[0]` (`field-training`) unless Field Training is skipped
+- Furthest reached level is stored in `stealth.campaignReach.v1`
 - Index `<= 1` is always selectable (training and Mission 01)
 - Later missions unlock when the previous `id` is completed, or the mission itself is completed
 - Sandbox unlock is session-only and does not write progress
@@ -142,11 +143,11 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 | Integration | Where | Notes |
 | --- | --- | --- |
-| WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, direct rendering, batched walls, cached directional shadows, local additive glows |
+| WebGL 2 / Three.js | `#scene-3d`, `src/render/` | Pinned jsDelivr import map, direct rendering, batched walls, cached directional shadows, local additive glows. `presencePortrait.js` paints the player humanoid into the HUD badge |
 | Canvas 2D | `#game`, `main.js` | Input surface, screen-space controls and fallback |
 | Pointer / keyboard | `src/core/input.js` | Touch sticks; mouse aim |
 | Web Audio / Howler | `src/systems/audioSystem.js` | Procedural `AudioContext` fallback; Howler plays `assets/sfx/*` when those files exist |
-| `localStorage` | `levelManager.js`, `audioSystem.js` | Access can throw; catch and continue |
+| `localStorage` | `levelManager.js`, `audioSystem.js` | Keys `stealth.missionProgress.v1`, `stealth.campaignReach.v1`, `stealth.sfxMuted`. Access can throw; catch and continue |
 | `matchMedia` | `main.js` | reduced motion, coarse pointer, portrait |
 | Static hosting | `npm run build` → `dist/` | Relative URLs; serve `index.html` for directory URLs |
 

@@ -36,6 +36,8 @@ const ctx = canvas.getContext('2d');
 const lightmap = createLightmap(document);
 const audio = createAudioManager();
 const hud = createHud(document, { audio });
+const debugMode = new URLSearchParams(location.search).get('debug') === 'true';
+hud.setDebug(debugMode);
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
 const input = createInput(canvas, {
@@ -57,6 +59,25 @@ let rotationRequired = false;
 let last = null;
 let accumulator = 0;
 let renderer3D = null;
+let screen = 'lobby';
+let pendingStart = null;
+
+const isMobile = () => coarse.matches || navigator.maxTouchPoints > 0;
+const isPortrait = () => window.innerHeight > window.innerWidth;
+const needsLandscape = () => isMobile() && isPortrait();
+
+function preventMobileZoom() {
+  const block = event => event.preventDefault();
+  document.addEventListener('gesturestart', block, { passive: false });
+  document.addEventListener('gesturechange', block, { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', event => {
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) event.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+}
+preventMobileZoom();
 
 // Keep the game playable while the static CDN modules load, and on browsers
 // without WebGL 2. The 2D canvas always owns pointer input.
@@ -64,15 +85,35 @@ import('./render/renderer3D.js').then(({ createRenderer3D }) => {
   renderer3D = createRenderer3D(sceneCanvas, { mobile: coarse.matches || navigator.maxTouchPoints > 0 });
   renderer3D?.resize(viewport, window.devicePixelRatio || 1);
 }).catch(error => console.warn('3D renderer unavailable; using Canvas 2D.', error));
+import('./render/presencePortrait.js').then(({ paintPresencePortrait }) => {
+  paintPresencePortrait(document.querySelector('.presence-portrait'));
+}).catch(() => {});
 
 function syncAlarmAudio() {
-  audio.playAlarmSiren(!rotationRequired && !document.hidden &&
+  audio.playAlarmSiren(screen === 'play' && !rotationRequired && !hud.settingsOpen && !document.hidden &&
     !missionEnded(world.mission) && facilityAlarmActive(world));
 }
 
 function syncRotationPause() {
+  if (screen !== 'play') {
+    if (rotationRequired) {
+      rotationRequired = false;
+      document.documentElement.classList.remove('rotation-required');
+      canvas.inert = hudArea.inert = false;
+    }
+    const waiting = screen === 'awaiting' && needsLandscape();
+    document.documentElement.classList.toggle('awaiting-landscape', waiting);
+    if (screen === 'awaiting' && !needsLandscape() && pendingStart) {
+      const start = pendingStart;
+      pendingStart = null;
+      document.documentElement.classList.remove('awaiting-landscape');
+      start();
+    }
+    return;
+  }
+  document.documentElement.classList.remove('awaiting-landscape');
   const portrait = window.innerHeight > window.innerWidth;
-  const paused = coarsePortrait.matches || (portrait && (coarse.matches || navigator.maxTouchPoints > 0));
+  const paused = coarsePortrait.matches || (portrait && isMobile());
   if (paused !== rotationRequired) {
     rotationRequired = paused;
     document.documentElement.classList.toggle('rotation-required', paused);
@@ -91,7 +132,31 @@ function showLevel(focus = true) {
   world.audio = audio;
   view = cameraView(world.camera, motion.matches);
   input.reset();
+  screen = 'play';
+  hud.showPlay();
   hud.showLevel(levels, focus);
+}
+
+function showLobby() {
+  screen = 'lobby';
+  pendingStart = null;
+  document.documentElement.classList.remove('awaiting-landscape', 'rotation-required');
+  canvas.inert = hudArea.inert = false;
+  input.reset();
+  audio.reset();
+  hud.showLobby(levels);
+  syncAlarmAudio();
+}
+
+function requestPlay(start) {
+  if (needsLandscape()) {
+    screen = 'awaiting';
+    pendingStart = start;
+    hud.showLobby(levels);
+    document.documentElement.classList.add('awaiting-landscape');
+    return;
+  }
+  start();
 }
 
 function resize() {
@@ -118,15 +183,26 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 coarse.addEventListener('change', syncRotationPause);
 coarsePortrait.addEventListener('change', syncRotationPause);
+hud.setSettingsListener(() => {
+  input.reset();
+  last = null;
+  accumulator = 0;
+  syncAlarmAudio();
+});
 hud.bind(input.enqueue, {
-  select(id) { if (levels.load(id)) showLevel(); },
-  next() { if (levels.advance()) showLevel(); },
-  replay() { levels.replay(); showLevel(); },
+  select(id) { requestPlay(() => { if (levels.load(id)) showLevel(); }); },
+  next() { requestPlay(() => { if (levels.advance()) showLevel(); }); },
+  replay() { requestPlay(() => { levels.replay(); showLevel(); }); },
   sandbox(enabled) { levels.setSandbox(enabled); hud.updateSelector(levels); },
-}, input.setPeekHeld);
-showLevel(false);
+  startNew(options) { requestPlay(() => { levels.startNew(options); showLevel(); }); },
+  loadGame() { if (levels.hasSave) requestPlay(() => { levels.loadReached(); showLevel(); }); },
+  skipTutorial() { requestPlay(() => { if (levels.skipTutorial()) showLevel(); }); },
+  lobby() { showLobby(); },
+}, input.setPeekHeld, input.setRunHeld);
+showLobby();
 
 function tick(now, dt) {
+  if (screen !== 'play' || hud.settingsOpen) return;
   updateJuice(world, dt);
   if (consumeHitstop(world, dt)) {
     updateCameraShake(world.camera, dt);
@@ -136,7 +212,7 @@ function tick(now, dt) {
   const movement = input.getMovement();
   const moving = movement.tilt > 0;
   for (const action of input.drainActions()) {
-    if (missionEnded(world.mission) && action.type !== 'reset' && action.type !== 'autoLock') continue;
+    if (missionEnded(world.mission) && !['reset', 'autoLock', 'triggerMode', 'outerRingMode', 'suppressor'].includes(action.type)) continue;
     switch (action.type) {
       case 'reset':
         levels.replay();
@@ -483,11 +559,8 @@ function drawStick(stick, color, r, threshold, highlight) {
 function drawMoveStick(stick) {
   if (stick.id === null) return;
   const r = INPUT.stickRadius;
-  const sprinting = stick.magnitude > INPUT.sprintThreshold;
-  ring(stick.x, stick.y, r, sprinting ? 'rgba(251, 191, 36, 0.92)' : 'rgba(251, 191, 36, 0.38)', sprinting ? 3 : 2);
-  ctx.setLineDash([6, 4]);
-  ring(stick.x, stick.y, r * INPUT.sprintThreshold, sprinting ? 'rgba(186, 230, 253, 0.4)' : 'rgba(186, 230, 253, 0.82)', 2);
-  ctx.setLineDash([]);
+  const sprinting = input.runHeld && stick.tilt > 0;
+  ring(stick.x, stick.y, r, sprinting ? 'rgba(251, 191, 36, 0.92)' : 'rgba(56, 189, 248, 0.38)', sprinting ? 3 : 2);
   ring(
     stick.x + stick.dx * r * stick.magnitude,
     stick.y + stick.dy * r * stick.magnitude,
@@ -624,7 +697,8 @@ function render(now) {
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {
     aiming, peeking, moving: input.getMovement().tilt > 0,
-    quickTap: input.quickTap, outerRingFire: input.outerRingFire, training, touch: input.usingTouch,
+    quickTap: input.quickTap, outerRingFire: input.outerRingFire, training,
+    touch: input.usingTouch || coarse.matches,
   }, levels);
   if (!document.hidden) hud.recordFrame(now);
 }
@@ -638,7 +712,8 @@ document.addEventListener('visibilitychange', () => {
 
 function frame(now) {
   syncRotationPause();
-  const dt = rotationRequired || last === null ? 0 : Math.min((now - last) / 1000, LOOP.maxFrame);
+  const paused = screen !== 'play' || rotationRequired || hud.settingsOpen;
+  const dt = paused || last === null ? 0 : Math.min((now - last) / 1000, LOOP.maxFrame);
   last = now;
   accumulator += dt;
   while (accumulator >= LOOP.step) {
@@ -646,7 +721,7 @@ function frame(now) {
     accumulator -= LOOP.step;
   }
   syncAlarmAudio();
-  if (!rotationRequired) render(now);
+  if (screen === 'play' && !rotationRequired) render(now);
   requestAnimationFrame(frame);
 }
 

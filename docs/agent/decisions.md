@@ -48,7 +48,7 @@ Compact ADRs grounded in the current tree and git history. Add a new record when
 
 - **Context:** Progress and mute use `localStorage`. Access can throw when storage is disabled.
 - **Decision:** try/catch around get/set. Play continues with in-memory state. Sandbox unlock is not persisted.
-- **Consequences:** Keys `stealth.missionProgress.v1` and `stealth.sfxMuted` are public contracts with existing players.
+- **Consequences:** Keys `stealth.missionProgress.v1`, `stealth.campaignReach.v1`, and `stealth.sfxMuted` are public contracts with existing players.
 - **Trade-offs:** No cloud save; schema changes need a new key or a tolerant reader.
 
 ## ADR-008: HUD IDs as the UI API
@@ -61,9 +61,9 @@ Compact ADRs grounded in the current tree and git history. Add a new record when
 ## ADR-009: Touch landscape lock
 
 - **Context:** Coarse-pointer portrait sets `rotation-required`, pauses the sim, and inert-s the canvas/HUD.
-- **Decision:** Phone play is landscape-only. Compact viewports zoom out (`CAMERA.compactWidth` / `compactZoom`).
-- **Consequences:** Portrait is a pause state, not a second layout for gameplay.
-- **Trade-offs:** Portrait phones cannot play until rotated.
+- **Decision:** Phone play is landscape-only. The lobby may be portrait. Starting a level waits for landscape. Compact viewports zoom out (`CAMERA.compactWidth` / `compactZoom`).
+- **Consequences:** Portrait is a pause state during a mission, not a second layout for gameplay.
+- **Trade-offs:** Portrait phones cannot play a level until rotated.
 
 ## ADR-010: Doors as dynamic solids
 

@@ -117,15 +117,17 @@ export function createHud(root = document, { audio } = {}) {
   let fpsSampleStart = null, fpsFrameCount = 0;
   const ammo = byId('ammo-display');
   const coins = byId('coin-display');
+  const ammoCount = ammo.querySelector?.('.hud-count') ?? ammo;
+  const coinCount = coins.querySelector?.('.hud-count') ?? coins;
   const cards = Object.keys(KEY_COLORS).map(color => [color, byId(`card-${color.toLowerCase()}`)]);
-  const stealth = byId('stealth-status');
-  const lightStatus = byId('light-status');
+  const presence = byId('presence-status');
   const alert = byId('alert-status');
   const vignette = byId('alert-vignette');
   const countdown = byId('alarm-countdown');
   const focus = byId('focus-status');
   const actions = Object.fromEntries(['fire', 'peek', 'coin', 'reload', 'interact']
     .map(name => [name, { button: byId(`btn-${name}`), prompt: byId(`key-${name}`) }]));
+  const run = byId('btn-run');
   const trigger = byId('btn-trigger');
   const outerRing = byId('btn-outer-ring');
   const autoLock = byId('btn-auto-lock');
@@ -134,6 +136,11 @@ export function createHud(root = document, { audio } = {}) {
   const menu = byId('menu-toggle');
   const header = byId('game-hud');
   const drawer = byId('controls-drawer');
+  const debugTools = byId('debug-tools');
+  const settingsClose = byId('btn-settings-close');
+  const skipTraining = byId('btn-skip-training');
+  const lobby = byId('lobby');
+  const loadGame = byId('btn-load-game');
   const select = byId('mission-select');
   const sandbox = byId('sandbox-unlock');
   const intro = byId('mission-intro');
@@ -157,11 +164,16 @@ export function createHud(root = document, { audio } = {}) {
   const time = byId('summary-time');
   const breakdown = byId('summary-breakdown-value');
   let releasePeek = () => {};
+  let releaseRun = () => {};
   let levelManager;
+  let debugMode = false;
+  let onSettingsChange = () => {};
 
   function showDrawer(open) {
     drawer.hidden = !open;
     menu.setAttribute('aria-expanded', String(open));
+    root.documentElement?.classList.toggle('settings-open', open);
+    onSettingsChange(open);
   }
 
   function showDebrief() {
@@ -184,6 +196,7 @@ export function createHud(root = document, { audio } = {}) {
   }
 
   menu.addEventListener('click', () => showDrawer(drawer.hidden));
+  settingsClose.addEventListener('click', () => showDrawer(false));
   summary.addEventListener('cancel', event => {
     event.preventDefault();
     if (missionPicker.hidden) return;
@@ -209,13 +222,15 @@ export function createHud(root = document, { audio } = {}) {
     select.replaceChildren(...options);
     select.value = levels.current.id;
     sandbox.checked = levels.sandbox;
+    loadGame.disabled = !levels.hasSave;
   }
 
   function updateSummary(mission, levels) {
     if (!missionEnded(mission) || summary.open) return;
     intro.hidden = true;
-    showDrawer(false);
-    releasePeek();
+      showDrawer(false);
+      releasePeek();
+      releaseRun();
     showDebrief();
     const complete = mission.phase === 'COMPLETE';
     byId('summary-mission').textContent = levels.current.codeName;
@@ -248,6 +263,32 @@ export function createHud(root = document, { audio } = {}) {
 
   return {
     closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
+    get settingsOpen() { return !drawer.hidden; },
+    setDebug(enabled) {
+      debugMode = !!enabled;
+      debugTools.hidden = !debugMode;
+      fps.hidden = !debugMode;
+      menu.setAttribute('aria-label', debugMode ? 'Controls' : 'Settings');
+      const icon = menu.querySelector?.('span');
+      if (icon) icon.textContent = debugMode ? '☰' : '⚙';
+      byId('controls-title').textContent = debugMode ? 'Controls' : 'Settings';
+      root.documentElement?.classList.toggle('debug-mode', debugMode);
+    },
+    showLobby(levels) {
+      if (summary.open) summary.close();
+      showDrawer(false);
+      releasePeek();
+      releaseRun();
+      skipTraining.hidden = true;
+      lobby.hidden = false;
+      root.documentElement?.classList.add('in-lobby');
+      if (levels) updateSelector(levels);
+    },
+    showPlay() {
+      lobby.hidden = true;
+      root.documentElement?.classList.remove('in-lobby');
+    },
+    setSettingsListener(listener) { onSettingsChange = listener ?? (() => {}); },
     height: () => header.getBoundingClientRect().bottom,
     recordFrame(now) {
       if (fpsSampleStart === null) {
@@ -271,8 +312,11 @@ export function createHud(root = document, { audio } = {}) {
       if (summary.open) summary.close();
       releasePeek();
       showDrawer(false);
+      lobby.hidden = true;
+      root.documentElement?.classList.remove('in-lobby');
       updateSelector(levels);
       updateKeycards(levels.world.player);
+      skipTraining.hidden = !levels.world.tutorial;
       if (focus) byId('game').focus({ preventScroll: true });
       intro.hidden = true;
       guide.hidden = true;
@@ -282,34 +326,30 @@ export function createHud(root = document, { audio } = {}) {
       void intro.offsetWidth;
       intro.hidden = !!levels.world.tutorial;
     },
-    bind(enqueue, progression, setPeekHeld = () => {}) {
+    bind(enqueue, progression, setPeekHeld = () => {}, setRunHeld = () => {}) {
       const stopPress = event => event.stopPropagation();
-      for (const { button } of Object.values(actions)) {
+      for (const button of [...Object.values(actions).map(action => action.button), run, skipTraining, menu]) {
         button.addEventListener('pointerdown', stopPress);
         button.addEventListener('touchstart', stopPress, { passive: true });
       }
       releasePeek = bindHold(root, actions.peek.button, setPeekHeld);
+      releaseRun = bindHold(root, run, held => {
+        setRunHeld(held);
+        pressed(run, held);
+      });
+      skipTraining.addEventListener('click', () => progression.skipTutorial?.());
+      byId('btn-new-game').addEventListener('click', () => {
+        progression.startNew?.({ skipTutorial: byId('skip-tutorial').checked });
+      });
+      loadGame.addEventListener('click', () => progression.loadGame?.());
+      byId('btn-lobby-settings').addEventListener('click', () => showDrawer(true));
       select.addEventListener('change', () => progression.select(select.value));
       sandbox.addEventListener('change', () => progression.sandbox(sandbox.checked));
       next.addEventListener('click', progression.next);
       byId('btn-play-again').addEventListener('click', progression.replay);
       levelSelect.addEventListener('click', () => {
-        const choices = levelManager.options().map(({ id, codeName, unlocked, bestRating }) => {
-          const button = root.createElement('button');
-          button.type = 'button';
-          button.className = 'pill';
-          button.disabled = !unlocked;
-          button.textContent = codeName + (!unlocked ? ' · Locked' : bestRating ? ` · ${bestRating}` : '');
-          button.addEventListener('click', () => progression.select(id));
-          return button;
-        });
-        missionChoices.replaceChildren(...choices);
-        debrief.hidden = true;
-        missionPicker.hidden = false;
-        summary.setAttribute('aria-labelledby', 'summary-picker-title');
-        summary.removeAttribute('aria-describedby');
-        summary.scrollTop = 0;
-        choices.find(button => !button.disabled)?.focus({ preventScroll: true });
+        if (summary.open) summary.close();
+        progression.lobby?.();
       });
       byId('btn-summary-back').addEventListener('click', () => {
         showDebrief();
@@ -321,7 +361,10 @@ export function createHud(root = document, { audio } = {}) {
         [outerRing, 'outerRingMode'],
         [trigger, 'triggerMode'], [autoLock, 'autoLock'], [suppressor, 'suppressor'], [byId('btn-reset'), 'reset'],
       ]) {
-        button.addEventListener('click', () => enqueue(action));
+        button.addEventListener('click', () => {
+          if (action === 'reset') showDrawer(false);
+          enqueue(action);
+        });
       }
       bindTap(actions.fire.button, touch => enqueue('fire', { usePointer: !touch }));
       bindTap(actions.coin.button, touch => enqueue('throwCoin', { usePointer: !touch }));
@@ -351,11 +394,18 @@ export function createHud(root = document, { audio } = {}) {
       const primary = candidates.next().value;
       const secondary = candidates.next().value;
 
-      badge(ammo, `AMMO ${player.ammo}/${player.reserve}`, player.ammo <= 2 ? 'danger' : '');
-      badge(coins, `COIN ${player.coins}`, player.coins === 0 ? 'warn' : '');
+      badge(ammoCount, `${player.ammo}/${player.reserve}`);
+      if (ammo.dataset.tone !== (player.ammo <= 2 ? 'danger' : '')) ammo.dataset.tone = player.ammo <= 2 ? 'danger' : '';
+      badge(coinCount, String(player.coins));
+      if (coins.dataset.tone !== (player.coins === 0 ? 'warn' : '')) coins.dataset.tone = player.coins === 0 ? 'warn' : '';
       updateKeycards(player);
-      badge(stealth, loud ? 'LOUD' : 'SILENT', loud ? 'warn' : 'safe');
-      badge(lightStatus, player.isInShadow ? 'HIDDEN' : 'LIT', player.isInShadow ? 'safe' : 'warn');
+      const noise = loud ? 'loud' : 'silent';
+      const concealment = player.isInShadow ? 'hidden' : 'lit';
+      if (presence.dataset.noise !== noise) presence.dataset.noise = noise;
+      if (presence.dataset.concealment !== concealment) presence.dataset.concealment = concealment;
+      const presenceLabel = `${loud ? 'Loud' : 'Silent'} and ${player.isInShadow ? 'hidden' : 'lit'}`;
+      if (presence.getAttribute('aria-label') !== presenceLabel) presence.setAttribute('aria-label', presenceLabel);
+      skipTraining.hidden = !world.tutorial || !playing;
       alert.hidden = !(alarm || exposed || alerted || suspicious);
       badge(alert, alarm ? 'FACILITY ALARM' : exposed ? 'SPOTTED' : alerted ? 'PURSUIT' : 'SUSPICIOUS',
         alarm || exposed || alerted ? 'danger' : 'warn');

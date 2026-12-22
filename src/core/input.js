@@ -9,22 +9,18 @@ const DIRECTION_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
 const walkTilt = MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed;
-const walkSpan = INPUT.sprintThreshold - INPUT.moveDeadzone;
+const walkSpan = 1 - INPUT.moveDeadzone;
 
 function makeStick() {
   return {
-    id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false, sprintHold: null,
+    id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false,
   };
 }
 
-function mapMoveStick(magnitude, sprinting) {
+function mapMoveStick(magnitude) {
   if (magnitude <= INPUT.moveDeadzone) return { tilt: 0, silent: true };
-  if (!sprinting || magnitude <= INPUT.sprintThreshold) {
-    const walkNorm = clamp((Math.min(magnitude, INPUT.sprintThreshold) - INPUT.moveDeadzone) / walkSpan, 0, 1);
-    return { tilt: walkTilt * Math.pow(walkNorm, INPUT.walkResponse), silent: true };
-  }
-  const sprintNorm = (magnitude - INPUT.sprintThreshold) / (1 - INPUT.sprintThreshold);
-  return { tilt: walkTilt + (1 - walkTilt) * sprintNorm, silent: false };
+  const walkNorm = clamp((magnitude - INPUT.moveDeadzone) / walkSpan, 0, 1);
+  return { tilt: walkTilt * Math.pow(walkNorm, INPUT.walkResponse), silent: true };
 }
 
 export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromStick } = {}) {
@@ -33,9 +29,10 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
   const sticks = { move: makeStick(), aim: makeStick() };
   const mouse = { id: null, x: NaN, y: NaN, lastActive: -Infinity };
   let outerRingFire = INPUT.outerRingFire;
-  let quickTap = false;
+  let quickTap = true;
   let triggerBlocked = false;
   let peekHeld = false;
+  let runHeld = false;
   let usingTouch = touch;
 
   function localPoint(event) {
@@ -167,6 +164,7 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     keys.clear();
     actions.length = 0;
     peekHeld = false;
+    runHeld = false;
     mouse.id = null;
     mouse.lastActive = -Infinity;
     Object.assign(sticks.move, makeStick());
@@ -237,6 +235,8 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     },
     get outerRingFire() { return outerRingFire; },
     get quickTap() { return quickTap; },
+    get runHeld() { return runHeld; },
+    setRunHeld(held) { runHeld = !!held; },
     toggleOuterRing() {
       outerRingFire = !outerRingFire;
       if (outerRingFire) quickTap = false;
@@ -251,12 +251,10 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     getMovement(now = performance.now()) {
       const { move } = sticks;
       if (move.id !== null) {
-        // Keep the inner band silent; sprint only after the thumb holds the outer rim.
-        const pastRim = move.magnitude > INPUT.sprintThreshold && move.tilt > 0;
-        if (!pastRim) move.sprintHold = null;
-        else if (move.sprintHold === null) move.sprintHold = now;
-        const sprinting = pastRim && now - move.sprintHold >= INPUT.sprintHoldMs;
-        return { x: move.dx, y: move.dy, ...mapMoveStick(move.magnitude, sprinting) };
+        // The stick only walks. Running is a held RUN button so a long swipe cannot sprint by accident.
+        const walk = mapMoveStick(move.magnitude);
+        if (runHeld && walk.tilt > 0) return { x: move.dx, y: move.dy, tilt: 1, silent: false };
+        return { x: move.dx, y: move.dy, ...walk };
       }
       const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
       const y = Number(keys.has('KeyS')) - Number(keys.has('KeyW'));

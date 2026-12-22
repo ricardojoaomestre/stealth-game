@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createScenario } from '../entities/level.js';
 import { getLevel, getNextLevel, LEVELS } from '../entities/levels/index.js';
-import { createLevelManager, PROGRESS_KEY } from './levelManager.js';
+import { createLevelManager, PROGRESS_KEY, REACH_KEY } from './levelManager.js';
 import { updateMission } from './missionSystem.js';
 
 const viewport = { width: 390, height: 844 };
@@ -28,7 +28,8 @@ describe('level manager', () => {
     expect(getNextLevel(first.id)).toBe(second);
     expect(getNextLevel('unknown')).toBeUndefined();
     expect(manager.current).toBe(tutorial);
-    expect(manager.world.player.autoLockEnabled).toBe(false);
+    expect(manager.world.player.autoLockEnabled).toBe(true);
+    expect(manager.hasSave).toBe(false);
     expect(manager.options().map(option => option.unlocked)).toEqual([true, true, false, false, false, false, false]);
     expect(manager.load(second.id)).toBe(false);
     manager.world.mission.phase = 'COMPROMISED';
@@ -59,7 +60,7 @@ describe('level manager', () => {
     finish(manager);
     manager.replay();
     finish(manager, { alarms: 1 });
-    expect(storage.setItem).toHaveBeenCalledTimes(3);
+    expect(storage.setItem.mock.calls.filter(([key]) => key === PROGRESS_KEY)).toHaveLength(3);
     expect(JSON.parse(storage.getItem(PROGRESS_KEY))).toEqual({ [first.id]: { completed: true, bestRating: 'GHOST' } });
     manager = createLevelManager(viewport, { storage });
     expect(manager.current).toBe(second);
@@ -129,5 +130,37 @@ describe('level manager', () => {
     expect(manager.world.guards[0].waypoints[0].wait).toBeGreaterThan(0);
     expect(manager.load(first.id)).toBe(true);
     expect(manager.world).toEqual(createScenario(viewport, { level: first, suppressed: false, autoLockEnabled: true }));
+  });
+
+  it('starts a new campaign, skips training, and loads the furthest reached level', () => {
+    const storage = memoryStorage();
+    const manager = createLevelManager(viewport, { storage });
+    expect(manager.startNew({ skipTutorial: true })).toBe(true);
+    expect(manager.current).toBe(first);
+    expect(manager.reached).toBe(first);
+    expect(storage.getItem(REACH_KEY)).toBe('1');
+    finish(manager);
+    expect(manager.advance()).toBe(true);
+    expect(manager.current).toBe(second);
+    manager.startNew();
+    expect(manager.current).toBe(tutorial);
+    expect(manager.loadReached()).toBe(true);
+    expect(manager.current).toBe(tutorial);
+    manager.startNew({ skipTutorial: true });
+    finish(manager);
+    expect(manager.advance()).toBe(true);
+    expect(manager.reached).toBe(second);
+    const resumed = createLevelManager(viewport, { storage });
+    expect(resumed.hasSave).toBe(true);
+    expect(resumed.loadReached()).toBe(true);
+    expect(resumed.current).toBe(second);
+  });
+
+  it('skips only Field Training and keeps later missions locked until they unlock', () => {
+    const manager = createLevelManager(viewport, { storage: memoryStorage() });
+    expect(manager.skipTutorial()).toBe(true);
+    expect(manager.current).toBe(first);
+    expect(manager.skipTutorial()).toBe(false);
+    expect(manager.load(second.id)).toBe(false);
   });
 });

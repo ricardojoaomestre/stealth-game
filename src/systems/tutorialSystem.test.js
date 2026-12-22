@@ -145,7 +145,7 @@ describe('field training', () => {
     player.suppressed = false;
     walk(1160, 360);
     expect(stage()).toBe('range');
-    expect(player).toMatchObject({ ammo: 3, reserve: 6, suppressed: true, autoLockEnabled: false });
+    expect(player).toMatchObject({ ammo: 3, reserve: 6, suppressed: true, autoLockEnabled: true });
     reload(world);
     expect(player.ammo).toBe(3);
 

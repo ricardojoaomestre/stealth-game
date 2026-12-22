@@ -56,30 +56,30 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
-| Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left inside the dashed cyan ring to walk silently; hold the outer amber rim to run |
+| Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left to walk silently; hold **RUN** on the right to sprint |
 | Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** on the left to shoot; lifting the aim thumb cancels. |
 | Peek around a corner | Hold E when a corner is in reach | Hold **PEEK** on the left when it lights up |
 | Interact | F or X uses the displayed action; C uses the secondary action when one is shown | Tap the active pill above **RLD**; it shows **ACT** while idle |
 | Work on an objective | Stop within reach, or use **HACK** or **COLLECT** to settle faster | Stop within reach, or tap **HACK** or **COLLECT** as you release the move stick |
 | Reload | R | Tap **RLD** |
 | Distraction | G or right-click throws toward the pointer; G with an idle pointer throws straight ahead | Tap **COIN** to throw along the right stick or, if idle, straight ahead |
-| Settings | Open **☰** for Auto-Lock. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **☰** for the suppressor and aim settings |
+| Settings | Open **⚙ Settings**. Q toggles the suppressor, M toggles Quick-Tap, and T resets the scenario. | Open **⚙ Settings** for the suppressor and aim settings |
 
-On a phone, rotate to landscape to play. The game pauses in portrait, and compact viewports zoom out to show more of the map. Touch action buttons sit above the midpoint, leaving the lower half clear for both sticks. Enable **Outer-Ring Fire** in **☰ Controls** to shoot by crossing the dashed stick ring, or **Quick-Tap** to shoot on a short tap. Both start off.
+The lobby works in portrait or landscape. Starting a level on a phone waits until the device is in landscape; the mission then pauses if you rotate back to portrait. Compact viewports zoom out to show more of the map. Touch action buttons sit above the midpoint, leaving the lower half clear for both sticks. **Quick-Tap** starts on, so a short aim-stick tap fires. **Outer-Ring Fire** starts off; enable it in Settings to shoot by crossing the dashed stick ring.
 
-Sound effects start after your first interaction. Toggle **SFX** in **☰ Controls** to mute them; the setting is saved in this browser. Muting does not change what guards can hear.
+Sound effects start after your first interaction. Toggle **SFX** in Settings to mute them; the setting is saved in this browser. Muting does not change what guards can hear. Append `?debug=true` to show the FPS counter and the debug mission picker.
 
 The interaction pill prioritizes takedowns, security panels and hacks, usable doors, intel, lights, then bodies. Stay in reach for 1.2 seconds after starting an alarm-panel sabotage. In 3D, the amber ring shows the current reach of your footsteps. Pale blue arcs at a wall or door mark nearby guard footsteps you can't see.
 
-Auto-Lock starts off. If enabled, it assists only while holding aim; walking and running still face the direction of travel. **LOCKED** means you have enough focus for a lethal hit at effective range. Shots start to spread past 320 px and only graze guards beyond 340 px. A graze briefly stuns and alerts the guard. For a takedown, approach a patrolling or coin-distracted guard's blue rear arc.
+Auto-Lock starts on and assists only while holding aim; walking and running still face the direction of travel. **LOCKED** means you have enough focus for a lethal hit at effective range. Shots start to spread past 320 px and only graze guards beyond 340 px. A graze briefly stuns and alerts the guard. For a takedown, approach a patrolling or coin-distracted guard's blue rear arc.
 
 Hold still near the blue intel case or inside the gold sabotage ring, then reach the green extraction zone. The edge arrow points toward the nearest active objective when it is off-screen, or when the intel case is out of sight. If spotted, break line of sight before two seconds of continuous exposure compromises the mission.
 
 The full-screen debrief explains what led to capture or highlights how cleanly you extracted. It also compares your time with par and shows your rating, takedowns, and shots fired. GHOST means no detections, facility alarms, or kills. SHADOW means a kill without a detection or facility alarm. OPERATIVE means you were detected or the facility alarm sounded. CQC takedowns are nonlethal.
 
-Field Training starts on your first visit. Its six rooms teach movement, quiet door use, peeking and camera shutdown, suppressed shooting and reloading, takedowns and keycards, and coin distractions before extraction. Confirmed detection ends training; **Retry Mission** restarts at Room 1. You can skip to Mission 01 from **Mission Select**.
+The lobby offers **New Game**, **Load Game**, and **Settings**. New Game can skip Field Training, and Field Training also shows **Skip Training** after it loads. Load Game resumes the furthest level you have reached. Field Training's six rooms teach movement, quiet door use, peeking and camera shutdown, suppressed shooting and reloading, takedowns and keycards, and coin distractions before extraction. Confirmed detection ends training; **Retry Mission** restarts at Room 1.
 
-Successful extraction unlocks the next numbered mission and saves your best rating in this browser. The campaign runs through Mission 06, Black Site Reactor. **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
+Successful extraction unlocks the next numbered mission and saves your best rating in this browser. The campaign runs through Mission 06, Black Site Reactor. With `?debug=true`, **Sandbox Unlock All** makes every mission selectable for the current page session without marking any as completed.
 
 Guards follow waypoint loops and pause at corners. Noise, visible bodies, and glimpses of the player build suspicion. A yellow **?** means the guard is investigating; a red **!** means pursuit. Guards scan all the way around when they reach a clue or your last known position. Front and side flanks are noticed within 95 px, or 125 px under a shared light. Silent approaches stay hidden in the 52 px rear takedown wedge. Newly alerted guards shout, drawing allies within 220 px. Coins bounce off walls and closed doors and clink on landing.
 

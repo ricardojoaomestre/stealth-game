@@ -15,7 +15,7 @@ export const MOVEMENT = {
 };
 
 export const AIM = {
-  autoLockEnabled: false,
+  autoLockEnabled: true,
   stationarySpeed: 20,
   stationaryRate: 1.85,
   movingRate: 0.9,

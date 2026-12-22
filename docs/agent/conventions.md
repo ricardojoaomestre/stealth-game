@@ -86,6 +86,7 @@ Touch buttons:
 
 - `bindTap` for fire/coin/reload (secondary finger may not generate click)
 - `bindInteract` activates the primary contextual action on touch press (pointerdown + touchstart debounce)
+- `bindHold` for peek and RUN; RUN is held to sprint because the move stick never sprints
 - Action `pointerdown`/`touchstart` must `stopPropagation` so the canvas does not start a stick
 
 FIRE stays enabled at 0 ammo until cooldown so dry-fire can play. LOCKED is a contextual fallback so the buzz can play without hiding a usable action.

@@ -95,7 +95,7 @@ describe('playfield input', () => {
     ]);
   });
 
-  it('curves the 85px aim stick and only fires via the pill by default, even at full extension', () => {
+  it('curves the 85px aim stick, fires a default quick tap, and still fires from the pill', () => {
     const touch = { pointerType: 'touch', pointerId: 2, clientX: 270, clientY: 200 };
     dispatch(canvas, 'pointerdown', touch);
     dispatch(canvas, 'pointermove', { ...touch, clientX: 312.5 });
@@ -108,6 +108,12 @@ describe('playfield input', () => {
     expect(input.drainActions()).toEqual([
       { type: 'fire', aim: { kind: 'angle', angle: Math.PI / 2, strength: 1 }, aiming: true },
     ]);
+    dispatch(canvas, 'pointerdown', touch);
+    dispatch(canvas, 'pointerup', touch);
+    expect(input.drainActions()).toEqual([
+      { type: 'fire', aim: { kind: 'auto' }, aiming: true },
+    ]);
+    input.toggleTrigger();
     dispatch(canvas, 'pointerdown', touch);
     dispatch(canvas, 'pointerup', touch);
     expect(input.drainActions()).toEqual([]);
@@ -132,7 +138,7 @@ describe('playfield input', () => {
     expect(input.isAiming()).toBe(false);
   });
 
-  it('walks silently through the inner movement ring and only sprints past it', () => {
+  it('walks silently at full stick deflection and only runs while RUN is held', () => {
     const world = makeWorld();
     const touch = { pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 120 };
     const drag = magnitude => {
@@ -153,33 +159,28 @@ describe('playfield input', () => {
     expect(drag(INPUT.moveDeadzone * 0.5).tilt).toBe(0);
 
     const midWalk = 0.5;
-    const walkNorm = (midWalk - INPUT.moveDeadzone) / (INPUT.sprintThreshold - INPUT.moveDeadzone);
+    const walkNorm = (midWalk - INPUT.moveDeadzone) / (1 - INPUT.moveDeadzone);
     expect(drag(midWalk).tilt).toBeCloseTo(
       MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed * Math.pow(walkNorm, INPUT.walkResponse),
     );
     expect(hold(0.75).silent).toBe(true);
     expect(world.player.speed).toBeLessThan(MOVEMENT.defaultWalkSpeed);
     expect(world.ripples).toHaveLength(0);
-    expect(hold(INPUT.sprintThreshold).silent).toBe(true);
+    expect(hold(1).silent).toBe(true);
     expect(world.player.speed).toBeCloseTo(MOVEMENT.defaultWalkSpeed);
-    expect(hold(0.75).silent).toBe(true);
+    expect(world.ripples).toHaveLength(0);
 
-    expect(drag(1).silent).toBe(true);
-    now += INPUT.sprintHoldMs - 1;
-    expect(input.getMovement().silent).toBe(true);
-    now += 1;
-    expect(input.getMovement().silent).toBe(false);
+    input.setRunHeld(true);
+    expect(drag(1).silent).toBe(false);
     expect(hold(1).silent).toBe(false);
     expect(world.player.speed).toBe(MOVEMENT.maxRunSpeed);
     expect(world.ripples.length).toBeGreaterThan(0);
 
-    expect(hold(0.75).silent).toBe(true);
+    input.setRunHeld(false);
     world.ripples.length = 0;
-    expect(hold(1, 8).silent).toBe(true);
+    expect(hold(1).silent).toBe(true);
     expect(world.player.speed).toBeLessThanOrEqual(MOVEMENT.defaultWalkSpeed);
     expect(world.ripples).toHaveLength(0);
-    expect(hold(0.75).silent).toBe(true);
-    expect(world.player.speed).toBeLessThan(MOVEMENT.defaultWalkSpeed);
     dispatch(canvas, 'pointercancel', touch);
     expect(input.getMovement().tilt).toBe(0);
   });
@@ -251,7 +252,6 @@ describe('playfield input', () => {
     dispatch(canvas, 'pointerdown', mouse);
     expect(input.isAiming()).toBe(true);
     dispatch(canvas, 'pointerup', mouse);
-    input.toggleTrigger();
     dispatch(canvas, 'pointerdown', touch);
     expect(input.isAiming()).toBe(true);
     dispatch(canvas, 'pointerup', touch);
