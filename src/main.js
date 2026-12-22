@@ -480,6 +480,22 @@ function drawStick(stick, color, r, threshold, highlight) {
   ring(stick.x + stick.dx * r * stick.magnitude, stick.y + stick.dy * r * stick.magnitude, 18, null, 0, color);
 }
 
+function drawMoveStick(stick) {
+  if (stick.id === null) return;
+  const r = INPUT.stickRadius;
+  const sprinting = stick.magnitude > INPUT.sprintThreshold;
+  ring(stick.x, stick.y, r, sprinting ? 'rgba(251, 191, 36, 0.92)' : 'rgba(251, 191, 36, 0.38)', sprinting ? 3 : 2);
+  ctx.setLineDash([6, 4]);
+  ring(stick.x, stick.y, r * INPUT.sprintThreshold, sprinting ? 'rgba(186, 230, 253, 0.4)' : 'rgba(186, 230, 253, 0.82)', 2);
+  ctx.setLineDash([]);
+  ring(
+    stick.x + stick.dx * r * stick.magnitude,
+    stick.y + stick.dy * r * stick.magnitude,
+    18, null, 0,
+    sprinting ? 'rgba(251, 146, 60, 0.78)' : 'rgba(56, 189, 248, 0.55)',
+  );
+}
+
 function drawFlatWorld(options, aim) {
   const { width, height } = viewport;
   const { player, guards, walls, bounds, bodies, mission, ripples, bullets, targets, cqcCandidate, tutorial, juice } = world;
@@ -604,7 +620,7 @@ function render(now) {
     drawFlatWorld(options, aim);
   }
   drawMissionBearing(ctx, world, view, viewport, hud.height(), contains);
-  drawStick(input.sticks.move, 'rgba(59, 130, 246, 0.45)', INPUT.stickRadius, INPUT.sprintThreshold, '#7dd3fc');
+  drawMoveStick(input.sticks.move);
   drawStick(input.sticks.aim, 'rgba(250, 204, 21, 0.5)', INPUT.aimStickRadius, input.outerRingFire && INPUT.outerTrigger, '#ef4444');
   hud.update(world, {
     aiming, peeking, moving: input.getMovement().tilt > 0,

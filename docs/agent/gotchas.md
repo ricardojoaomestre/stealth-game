@@ -20,7 +20,8 @@
 
 ## Simulation traps
 
-- Silent walk cap is `MOVEMENT.silentWalkCap` (88). Footsteps and `LOUD` start only when `player.speed > SOUND.stepThreshold` (90). Walking at the cap is silent.
+- Silent walk cap is `MOVEMENT.silentWalkCap` (88). Footsteps and `LOUD` start only when `player.speed > SOUND.stepThreshold` (88). Walking at the cap is silent.
+- The move stick radius is 76 px. Magnitudes `0.14`–`0.78` stay inside silent walk; sprint needs a 120 ms hold past the dashed 78% ring. The ring itself still walks.
 - `interactDoor` returns `true` for a consumed press even when the door stays locked or a quiet-only door refuses a loud open.
 - `updateMission` fails after 2s of continuous guard `ALERT` sight. Breaking LOS resets `mission.exposure`. Tutorial fails on the first confirmed detection.
 - Cameras can confirm detection and dispatch guards; campaign compromise still keys off guard alert sight unless tutorial handling applies.

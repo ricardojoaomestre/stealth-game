@@ -56,7 +56,7 @@ Open [http://localhost:4173/](http://localhost:4173/) or [http://localhost:4173/
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
-| Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left to walk silently; push past the dashed ring to run |
+| Move | Hold WASD to walk silently; hold Shift with WASD to run | Drag on the left inside the dashed cyan ring to walk silently; hold the outer amber rim to run |
 | Aim and shoot | Hold left-click or Space to steady, point to aim, then release to shoot. With the pointer idle, aim follows your facing. | Drag on the right half to aim and steady. Tap **FIRE** on the left to shoot; lifting the aim thumb cancels. |
 | Peek around a corner | Hold E when a corner is in reach | Hold **PEEK** on the left when it lights up |
 | Interact | F or X uses the displayed action; C uses the secondary action when one is shown | Tap the active pill above **RLD**; it shows **ACT** while idle |

@@ -214,12 +214,15 @@ export const SOUND = {
 export const GUARD_FOOTSTEP = { range: 230, stride: 42, lifetime: 0.48 };
 
 export const INPUT = {
-  stickRadius: 58,
+  stickRadius: 76,
   aimStickRadius: 85,
   aimResponse: 1.35,
   minAimTurnScale: 0.35,
   deadzone: 0.12,
-  sprintThreshold: 0.82,
+  moveDeadzone: 0.14,
+  walkResponse: 1.2,
+  sprintThreshold: 0.78,
+  sprintHoldMs: 120,
   outerRingFire: false,
   outerTrigger: 0.90,
   triggerHysteresis: 0.15,

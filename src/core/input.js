@@ -8,11 +8,23 @@ const KEY_ACTIONS = {
 const DIRECTION_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];
 const autoAim = { kind: 'auto' };
-const walkZone = (INPUT.sprintThreshold - INPUT.deadzone) / (1 - INPUT.deadzone);
 const walkTilt = MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed;
+const walkSpan = INPUT.sprintThreshold - INPUT.moveDeadzone;
 
 function makeStick() {
-  return { id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false };
+  return {
+    id: null, x: 0, y: 0, dx: 0, dy: 0, tilt: 0, magnitude: 0, travel: 0, started: 0, fired: false, sprintHold: null,
+  };
+}
+
+function mapMoveStick(magnitude, sprinting) {
+  if (magnitude <= INPUT.moveDeadzone) return { tilt: 0, silent: true };
+  if (!sprinting || magnitude <= INPUT.sprintThreshold) {
+    const walkNorm = clamp((Math.min(magnitude, INPUT.sprintThreshold) - INPUT.moveDeadzone) / walkSpan, 0, 1);
+    return { tilt: walkTilt * Math.pow(walkNorm, INPUT.walkResponse), silent: true };
+  }
+  const sprintNorm = (magnitude - INPUT.sprintThreshold) / (1 - INPUT.sprintThreshold);
+  return { tilt: walkTilt + (1 - walkTilt) * sprintNorm, silent: false };
 }
 
 export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromStick } = {}) {
@@ -38,8 +50,12 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
     stick.travel = Math.max(stick.travel, distance);
     const radius = aiming ? INPUT.aimStickRadius : INPUT.stickRadius;
     stick.magnitude = Math.min(1, distance / radius);
-    const norm = clamp((stick.magnitude - INPUT.deadzone) / (1 - INPUT.deadzone), 0, 1);
-    stick.tilt = aiming ? Math.pow(norm, INPUT.aimResponse) : norm;
+    if (aiming) {
+      const norm = clamp((stick.magnitude - INPUT.deadzone) / (1 - INPUT.deadzone), 0, 1);
+      stick.tilt = Math.pow(norm, INPUT.aimResponse);
+    } else {
+      stick.tilt = stick.magnitude > INPUT.moveDeadzone ? stick.magnitude : 0;
+    }
     stick.dx = stick.tilt ? dx / distance : 0;
     stick.dy = stick.tilt ? dy / distance : 0;
   }
@@ -232,15 +248,15 @@ export function createInput(canvas, { onPlayfieldPress, touch = false, aimFromSt
       triggerBlocked = sticks.aim.id !== null;
     },
     drainActions: () => actions.splice(0),
-    getMovement() {
+    getMovement(now = performance.now()) {
       const { move } = sticks;
       if (move.id !== null) {
-        // Reach silent walk speed at the dashed ring, then blend up to full sprint.
-        const silent = move.tilt <= walkZone;
-        const tilt = silent
-          ? walkTilt * move.tilt / walkZone
-          : walkTilt + (1 - walkTilt) * (move.tilt - walkZone) / (1 - walkZone);
-        return { x: move.dx, y: move.dy, tilt, silent };
+        // Keep the inner band silent; sprint only after the thumb holds the outer rim.
+        const pastRim = move.magnitude > INPUT.sprintThreshold && move.tilt > 0;
+        if (!pastRim) move.sprintHold = null;
+        else if (move.sprintHold === null) move.sprintHold = now;
+        const sprinting = pastRim && now - move.sprintHold >= INPUT.sprintHoldMs;
+        return { x: move.dx, y: move.dy, ...mapMoveStick(move.magnitude, sprinting) };
       }
       const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
       const y = Number(keys.has('KeyS')) - Number(keys.has('KeyW'));

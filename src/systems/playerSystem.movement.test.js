@@ -15,8 +15,8 @@ function step(world, movement, aiming = false) {
 describe('tactical movement', () => {
   it.each([
     ['keyboard run', diagonal, false, 175],
-    ['silent walk', { ...diagonal, silent: true }, false, 88],
-    ['aim walk', diagonal, true, 88 * 0.9],
+    ['silent walk', { ...diagonal, silent: true }, false, MOVEMENT.silentWalkCap],
+    ['aim walk', diagonal, true, MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale],
     ['partial touch tilt', { ...east, tilt: 0.5 }, false, 87.5],
   ])('matches the open-floor acceleration and release for %s', (_, movement, aiming, cap) => {
     const world = makeWorld();

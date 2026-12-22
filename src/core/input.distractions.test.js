@@ -139,20 +139,47 @@ describe('playfield input', () => {
       dispatch(canvas, 'pointermove', { ...touch, clientX: touch.clientX + INPUT.stickRadius * magnitude });
       return input.getMovement();
     };
-    const walk = movement => {
-      for (let i = 0; i < 120; i++) updatePlayer(world, { movement, aiming: false, aim: { kind: 'auto' } }, STEP);
-      return world.player.speed;
+    const hold = (magnitude, frames = 120) => {
+      drag(magnitude);
+      let movement = input.getMovement();
+      for (let i = 0; i < frames; i++) {
+        now += STEP * 1000;
+        movement = input.getMovement();
+        updatePlayer(world, { movement, aiming: false, aim: { kind: 'auto' } }, STEP);
+      }
+      return movement;
     };
     dispatch(canvas, 'pointerdown', touch);
-    expect(drag(INPUT.deadzone * 0.5).tilt).toBe(0);
-    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.defaultWalkSpeed);
-    expect(world.ripples).toHaveLength(0);
-    expect(input.getMovement().silent).toBe(true);
-    expect(walk(drag(INPUT.sprintThreshold))).toBeCloseTo(MOVEMENT.defaultWalkSpeed);
+    expect(drag(INPUT.moveDeadzone * 0.5).tilt).toBe(0);
 
-    expect(walk(drag(1))).toBe(MOVEMENT.maxRunSpeed);
+    const midWalk = 0.5;
+    const walkNorm = (midWalk - INPUT.moveDeadzone) / (INPUT.sprintThreshold - INPUT.moveDeadzone);
+    expect(drag(midWalk).tilt).toBeCloseTo(
+      MOVEMENT.defaultWalkSpeed / MOVEMENT.maxRunSpeed * Math.pow(walkNorm, INPUT.walkResponse),
+    );
+    expect(hold(0.75).silent).toBe(true);
+    expect(world.player.speed).toBeLessThan(MOVEMENT.defaultWalkSpeed);
+    expect(world.ripples).toHaveLength(0);
+    expect(hold(INPUT.sprintThreshold).silent).toBe(true);
+    expect(world.player.speed).toBeCloseTo(MOVEMENT.defaultWalkSpeed);
+    expect(hold(0.75).silent).toBe(true);
+
+    expect(drag(1).silent).toBe(true);
+    now += INPUT.sprintHoldMs - 1;
+    expect(input.getMovement().silent).toBe(true);
+    now += 1;
+    expect(input.getMovement().silent).toBe(false);
+    expect(hold(1).silent).toBe(false);
+    expect(world.player.speed).toBe(MOVEMENT.maxRunSpeed);
     expect(world.ripples.length).toBeGreaterThan(0);
-    expect(walk(drag(0.75))).toBeLessThan(MOVEMENT.defaultWalkSpeed);
+
+    expect(hold(0.75).silent).toBe(true);
+    world.ripples.length = 0;
+    expect(hold(1, 8).silent).toBe(true);
+    expect(world.player.speed).toBeLessThanOrEqual(MOVEMENT.defaultWalkSpeed);
+    expect(world.ripples).toHaveLength(0);
+    expect(hold(0.75).silent).toBe(true);
+    expect(world.player.speed).toBeLessThan(MOVEMENT.defaultWalkSpeed);
     dispatch(canvas, 'pointercancel', touch);
     expect(input.getMovement().tilt).toBe(0);
   });

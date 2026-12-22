@@ -81,8 +81,8 @@ function movePlayer(player, walls, movement, aiming, dt) {
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
     MOVEMENT.maxRunSpeed * (tilt || 1),
-    silent ? MOVEMENT.defaultWalkSpeed : Infinity,
-    aiming ? MOVEMENT.defaultWalkSpeed * MOVEMENT.aimWalkScale : Infinity,
+    silent ? MOVEMENT.silentWalkCap : Infinity,
+    aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
     player.draggedBody ? BODY_DRAG.speed : Infinity,
   );
   // Use lighter drag under input so the lower thrust can still reach the sprint cap.

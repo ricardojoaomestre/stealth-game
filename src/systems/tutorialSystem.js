@@ -133,7 +133,7 @@ export function tutorialPrompt(world, touch) {
 
   switch (stage) {
     case 'walk':
-      return show(1, key('Use WASD to walk toward the marker (no Shift).', 'Keep the left stick inside the dashed ring.'),
+      return show(1, key('Use WASD to walk toward the marker (no Shift).', 'Keep the left stick inside the dashed cyan ring.'),
         course.walk, 'WALK');
     case 'run':
       return show(1, key('Hold Shift with WASD to run.', 'Push the left stick all the way out.'), course.run, 'RUN');
