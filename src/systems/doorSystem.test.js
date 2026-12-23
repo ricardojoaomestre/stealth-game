@@ -3,8 +3,8 @@ import { DOOR, GUARD, MOVEMENT } from '../config.js';
 import { circleAabb, hasLineOfSight, isCirclePathClear } from '../core/math.js';
 import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import {
-  createDoors, doorAction, doorCandidate, doorFootprint, doorLeafPose, interactDoor, movementObstacles,
-  solidObstacles, updateDoors,
+  clearGuardDoorway, createDoors, doorAction, doorCandidate, doorFootprint, doorLeafPose, interactDoor,
+  movementObstacles, solidObstacles, updateDoors,
 } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
 import { fireShot, updateBullets, updatePlayer } from './playerSystem.js';
@@ -68,13 +68,13 @@ describe('interactive doors', () => {
   it('keeps every closed door slab in the obstacle list', () => {
     const [door] = createDoors([doorway]);
     const world = makeWorld({ doors: [door], walls: frame });
-    expect(solidObstacles(world)).toContain(door);
-    expect(solidObstacles(world).find(obstacle => obstacle === door)).toMatchObject({
+    expect(solidObstacles(world)).toContain(doorFootprint(door));
+    expect(doorFootprint(door)).toMatchObject({
       x: doorway.x, y: doorway.y, w: doorway.w, h: doorway.h,
     });
     door.isOpen = true;
-    expect(solidObstacles(world)).not.toContain(door);
-    expect(solidObstacles(world)).toContainEqual({ x: 0, y: -50, w: 100, h: 12 });
+    expect(solidObstacles(world)).toContain(doorFootprint(door));
+    expect(doorFootprint(door)).toEqual({ x: 0, y: -50, w: 100, h: 12 });
     expect(hasLineOfSight(55, -65, 55, -25, solidObstacles(world))).toBe(false);
   });
 
@@ -92,6 +92,84 @@ describe('interactive doors', () => {
       expect(Math.max(...points.map(([px]) => px))).toBeCloseTo(expected.x + expected.w, 8);
       expect(Math.max(...points.map(([, py]) => py))).toBeCloseTo(expected.y + expected.h, 8);
     }
+  });
+
+  it('insets a thinner leaf inside a wall-thick opening', () => {
+    const spec = { x: 0, y: -50, w: 24, h: 100, hinge: 'top' };
+    const [door] = createDoors([spec]);
+    expect(DOOR.thickness).toBeLessThan(spec.w);
+    expect(doorFootprint(door)).toEqual({ x: 6, y: -50, w: 12, h: 100 });
+    for (const [swing, expected] of [[0, doorFootprint(door)], [1, { x: 0, y: -44, w: 100, h: 12 }]]) {
+      const { x, y, angle, box } = doorLeafPose(door, swing);
+      const points = [box.x, box.x + box.w].flatMap(a => [box.y, box.y + box.h].map(b =>
+        [x + a * Math.cos(angle) - b * Math.sin(angle), y + a * Math.sin(angle) + b * Math.cos(angle)]));
+      expect(Math.min(...points.map(([px]) => px))).toBeCloseTo(expected.x, 8);
+      expect(Math.min(...points.map(([, py]) => py))).toBeCloseTo(expected.y, 8);
+      expect(Math.max(...points.map(([px]) => px))).toBeCloseTo(expected.x + expected.w, 8);
+      expect(Math.max(...points.map(([, py]) => py))).toBeCloseTo(expected.y + expected.h, 8);
+    }
+    door.isOpen = true;
+    expect(doorFootprint(door)).toEqual({ x: 0, y: -44, w: 100, h: 12 });
+  });
+
+  it.each([
+    [{ x: 10, y: 20, w: 60, h: 12, hinge: 'left' }, { x: 10, y: -28, w: 12, h: 60 }],
+    [{ x: 10, y: 20, w: 12, h: 60, hinge: 'top' }, { x: -38, y: 20, w: 60, h: 12 }],
+    [{ x: 0, y: -50, w: 24, h: 100, hinge: 'top' }, { x: -76, y: -44, w: 100, h: 12 }],
+  ])('matches the reverse open rectangle to the corners of the rendered panel (%o)', (spec, open) => {
+    const [door] = createDoors([spec]);
+    door.openSide = -1;
+    door.isOpen = true;
+    const { x, y, angle, box } = doorLeafPose(door, 1);
+    const points = [box.x, box.x + box.w].flatMap(a => [box.y, box.y + box.h].map(b =>
+      [x + a * Math.cos(angle) - b * Math.sin(angle), y + a * Math.sin(angle) + b * Math.cos(angle)]));
+    expect(Math.min(...points.map(([px]) => px))).toBeCloseTo(open.x, 8);
+    expect(Math.min(...points.map(([, py]) => py))).toBeCloseTo(open.y, 8);
+    expect(Math.max(...points.map(([px]) => px))).toBeCloseTo(open.x + open.w, 8);
+    expect(Math.max(...points.map(([, py]) => py))).toBeCloseTo(open.y + open.h, 8);
+    expect(doorFootprint(door)).toEqual(open);
+  });
+
+  it.each([
+    [doorway, { x: 32, y: 0 }, -1, { x: -88, y: -50, w: 100, h: 12 }],
+    [doorway, { x: -20, y: 0 }, 1, { x: 0, y: -50, w: 100, h: 12 }],
+    [{ x: 0, y: 0, w: 60, h: 12, hinge: 'left' }, { x: 30, y: 32 }, -1, { x: 0, y: -48, w: 12, h: 60 }],
+    [{ x: 0, y: 0, w: 60, h: 12, hinge: 'left' }, { x: 30, y: -20 }, 1, { x: 0, y: 0, w: 12, h: 60 }],
+  ])('opens %o away from the player at %o', (spec, position, openSide, open) => {
+    const [door] = createDoors([spec]);
+    const player = makePlayer(position);
+    const world = makeWorld({ player, doors: [door] });
+    const start = { x: player.x, y: player.y };
+    expect(interactDoor(world, door)).toBe(true);
+    expect(door).toMatchObject({ isOpen: true, openSide });
+    for (let i = 0; i < Math.ceil(DOOR.swingTime / STEP); i++) {
+      updateDoors(world, STEP);
+      expect(player).toMatchObject(start);
+      expect(movementObstacles(world).some(wall =>
+        circleAabb(player.x, player.y, player.radius, wall))).toBe(false);
+    }
+    expect(door.swing).toBe(1);
+    expect(doorFootprint(door)).toEqual(open);
+    expect(player).toMatchObject(start);
+  });
+
+  it('keeps the authored swing when a guard opens a door the player last swung the other way', () => {
+    const player = makePlayer({ x: 32, y: 0 });
+    const [door] = createDoors([doorway]);
+    const world = makeWorld({ player, doors: [door], walls: frame });
+    expect(interactDoor(world, door)).toBe(true);
+    expect(door.openSide).toBe(-1);
+    for (let i = 0; i < Math.ceil(DOOR.swingTime / STEP); i++) updateDoors(world, STEP);
+    expect(interactDoor(world, door)).toBe(true);
+    for (let i = 0; i < Math.ceil(DOOR.swingTime / STEP); i++) updateDoors(world, STEP);
+    expect(door).toMatchObject({ isOpen: false, swing: 0 });
+    player.x = -1000;
+    const guard = makeGuard({ x: -52, y: 0 });
+    world.guards = [guard];
+    expect(clearGuardDoorway(world, guard, 20, 0, { x: 160, y: 0 })).toBe('waiting');
+    expect(door).toMatchObject({ isOpen: true, openSide: 1, openedBy: guard });
+    for (let i = 0; i < Math.ceil(DOOR.swingTime / STEP); i++) updateDoors(world, STEP);
+    expect(doorFootprint(door)).toEqual({ x: 0, y: -50, w: 100, h: 12 });
   });
 
   it('blocks the player at the swung leaf and tracks the rotating panel mid-swing', () => {
@@ -212,7 +290,7 @@ describe('interactive doors', () => {
     interactDoor(world);
     expect(door).toMatchObject({ isOpen: false, locked: false });
     expect(doorAction(world, door)).toBe('OPEN');
-    expect(doorFootprint(door)).toBe(door);
+    expect(doorFootprint(door)).toMatchObject({ x: doorway.x, y: doorway.y, w: doorway.w, h: doorway.h });
   });
 
   it('lets a player without a card follow a pursuing guard through before the gate re-locks', () => {
@@ -229,6 +307,31 @@ describe('interactive doors', () => {
     expect(player.x).toBeGreaterThan(28);
     expect(player.keycards.size).toBe(0);
     expect(door).toMatchObject({ isOpen: false, locked: true, unlockedByPlayer: false });
+  });
+
+  it('lets a closing door pass through the player, then blocks again once shut', () => {
+    const [door] = createDoors([{ ...doorway, isOpen: true }]);
+    const player = makePlayer({ x: 28, y: -22 });
+    const world = makeWorld({ player, doors: [door], walls: frame });
+    expect(circleAabb(player.x, player.y, player.radius, door)).toBeNull();
+    expect(interactDoor(world, door)).toBe(true);
+    expect(door.isOpen).toBe(false);
+    const start = { x: player.x, y: player.y };
+    for (let i = 0; i < Math.ceil(DOOR.swingTime / STEP); i++) {
+      updatePlayer(world, { movement: { x: 0, y: 0, tilt: 0, silent: true }, aim: { kind: 'auto' } }, STEP);
+      updateDoors(world, STEP);
+      if (door.swing > 0 && door.swing < 1) {
+        expect(player).toMatchObject(start);
+        expect(movementObstacles(world).some(wall =>
+          circleAabb(start.x, start.y, player.radius, wall))).toBe(true);
+      }
+    }
+    expect(door.swing).toBe(0);
+    expect(player).toMatchObject(start);
+    player.x = 56;
+    const towardDoor = { movement: { x: -1, y: 0, tilt: 1, silent: true }, aim: { kind: 'auto' } };
+    for (let i = 0; i < 80; i++) updatePlayer(world, towardDoor, STEP);
+    expect(player.x).toBeCloseTo(doorway.w + player.radius);
   });
 
   it('drops a guard’s card on elimination and never picks it up through a closed door', () => {

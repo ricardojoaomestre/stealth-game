@@ -160,7 +160,7 @@ No application APIs, auth, or env vars.
 
 - Missing HUD ID → `createHud` throws on first property access
 - Renamed level `id` → saved progress ignored for that mission
-- `solidObstacles` gives sight, light and bullets the door's endpoint footprint. `movementObstacles` follows the animated leaf and includes objective desks. `guardObstacles(world, guard)` plans around open leaves and desks, and through doors that guard can operate in `clearGuardDoorway`.
+- `solidObstacles` gives sight, light and bullets the door leaf's endpoint footprint. `movementObstacles` follows the animated leaf and includes objective desks. `playerMovementObstacles` ignores a closing leaf so the swing can pass through the player. A player-opened door swings away from the player's side; guards and doors authored `isOpen` keep the default hinge swing. `guardObstacles(world, guard)` plans around open leaves and desks, and through doors that guard can operate in `clearGuardDoorway`.
 - `updateMission` exposure uses `world.walls` only when splicing `opensAfter`; door unlocks use `world.doors`
 - Audio stays silent until a user gesture; tests must not require a real `AudioContext`
 - Vitest is `node`: DOM tests mock elements (`src/ui/hud.test.js`)

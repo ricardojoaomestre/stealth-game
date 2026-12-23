@@ -72,7 +72,7 @@ Inject randomness in tests: `fireShot(world, angle, random = Math.random)`.
 
 - Keep `id` stable
 - Add the object to `LEVELS` in campaign order
-- Author `doors` as opening-sized rects with `id` and `hinge: 'left' | 'top'`
+- Author `doors` as opening-sized rects with `id` and `hinge: 'left' | 'top'`. The physical leaf uses `DOOR.thickness` and is centered in that opening. Player opens swing away from the player; guards keep the default hinge direction
 - `layout.js`: `perimeter`, `verticalWall`, `verticalDoor`, `waypoint`, `patrol`; wall thickness 24
 - Guard optional fields used in data: `visionRange`, `visionHalfAngle`, `carriesKey`, `takedownAllowed`
 - Author `lights` and `lightSwitches` on every current campaign map. See `README.md` “Add a mission”.

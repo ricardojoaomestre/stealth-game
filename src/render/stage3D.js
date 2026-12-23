@@ -341,6 +341,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
       const pivot = new Group(), frame = new Group(), jambs = new Group();
       const { x, y, angle, box: leaf } = doorLeafPose(door, 0);
       const length = leaf.w * UNIT, thickness = leaf.h * UNIT;
+      const opening = Math.min(door.w, door.h) * UNIT;
       const center = (leaf.x + leaf.w / 2) * UNIT;
       placeOnGround(pivot, { x, y });
       frame.position.copy(pivot.position);
@@ -361,12 +362,12 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
       strip.name = 'Door status strip';
       for (const offset of [0, length]) {
         part(jambs, housing, frameMaterial, leaf.x * UNIT + offset, 0.75, 0,
-          0.14, 1.5, thickness).receiveShadow = true;
+          0.14, 1.5, opening).receiveShadow = true;
       }
       for (const side of [-1, 1]) {
-        part(frame, box, thresholdMaterial, center, 0.008, side * (thickness / 2 + 0.08), length * 0.87, 0.008, 0.048);
+        part(frame, box, thresholdMaterial, center, 0.008, side * (opening / 2 + 0.08), length * 0.87, 0.008, 0.048);
         for (const offset of [-0.33, 0.33]) {
-          part(frame, box, thresholdMaterial, center + offset * length, 0.008, side * (thickness / 2 + 0.16), 0.058, 0.008, 0.14);
+          part(frame, box, thresholdMaterial, center + offset * length, 0.008, side * (opening / 2 + 0.16), 0.058, 0.008, 0.14);
         }
       }
       root.add(pivot, frame);

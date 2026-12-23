@@ -6,7 +6,8 @@ import {
 } from '../core/math.js';
 import { emitSound, updateFootsteps } from './acoustics.js';
 import {
-  canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor, movementObstacles, solidObstacles,
+  canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor,
+  playerMovementObstacles, solidObstacles,
 } from './doorSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
@@ -186,7 +187,7 @@ function cqcOpportunity(world, accepts) {
   const { player, guards } = world;
   if (player.lunge) return null;
   const walls = solidObstacles(world);
-  const movement = movementObstacles(world);
+  const movement = playerMovementObstacles(world);
   let best = null;
   let reach = CQC.reach;
   for (const guard of guards) {
@@ -322,7 +323,7 @@ export function updatePlayer(world, controls, dt) {
 
   const { movement, aiming, aim, view, peeking } = controls;
   if (peeking && player.draggedBody) dropBody(world);
-  const walls = movementObstacles(world);
+  const walls = playerMovementObstacles(world);
   const { x, y } = player;
   movePlayer(player, walls, movement, aiming, dt);
   const focusRate = player.speed < AIM.stationarySpeed ? AIM.stationaryRate : AIM.movingRate;

@@ -175,6 +175,7 @@ export const SECURITY = {
 
 export const DOOR = {
   reach: 54, noiseRadius: 140, closeDelay: 2.5, keycardCloseDelay: 2.2, swingTime: 0.25, pickupRadius: 30,
+  thickness: 12,
 };
 
 export const OBJECTIVE_DESK = { width: 32, depth: 20, reach: 44 };
