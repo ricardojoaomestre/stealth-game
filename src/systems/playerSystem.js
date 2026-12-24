@@ -1,4 +1,4 @@
-import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LIGHTING, MOVEMENT, SECURITY, SOUND, WEAPON } from '../config.js';
+import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LIGHTING, MOVEMENT, SECURITY, SOUND, WEAPON, WEAPON_CARRY } from '../config.js';
 import { addTrauma, screenToWorld } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
@@ -9,12 +9,14 @@ import {
   canOperateDoor, doorAction, doorCandidate, dropKeycard, interactDoor,
   playerMovementObstacles, solidObstacles,
 } from './doorSystem.js';
+import { hostageCandidate, freeHostage } from './escortSystem.js';
 import { canTakedown, visibleGuards } from './guardAI.js';
 import { alertGuard, recordDetection, rememberPlayerPosition } from './guardAwareness.js';
 import { flashHit, hitstop, knockBack, shotJuice, sparkImpact, updateRunDust } from './juiceSystem.js';
 import { flipLightSwitch, lightSwitchCandidate, shatterLight } from './lightingSystem.js';
 import { missionEnded, objectiveInReach, startObjectiveInteraction } from './missionSystem.js';
 import { disableCamera, sabotageCandidate, startSabotage } from './securitySystem.js';
+import { hitVip, liveVip } from './vipSystem.js';
 import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
@@ -48,6 +50,9 @@ export function resolveAim(world, input, view, aiming = false) {
 
   if (!player.autoLockEnabled) return { angle, target: null };
   const visible = visibleGuards(world, AIM.range).filter(guard => guard.shootable !== false);
+  const vip = liveVip(world);
+  const vipTarget = vip && Math.hypot(vip.x - player.x, vip.y - player.y) <= AIM.range &&
+    playerCanSee(player, vip, walls) ? vip : null;
   const cameras = (world.security?.cameras ?? [])
     .map(camera => ({ camera, distance: Math.hypot(camera.x - player.x, camera.y - player.y) }))
     .filter(({ camera, distance }) => !camera.disabled && camera.shootable !== false && distance <= AIM.range &&
@@ -55,13 +60,13 @@ export function resolveAim(world, input, view, aiming = false) {
     .sort((a, b) => a.distance - b.distance)
     .map(({ camera }) => camera);
   if (input.kind === 'auto') {
-    const target = visible[0] ?? cameras[0] ?? null;
+    const target = visible[0] ?? vipTarget ?? cameras[0] ?? null;
     return { angle: target ? bearing(target) : angle, target };
   }
 
   let target = null;
   let nearestArc = AIM.assistArc;
-  for (const candidate of [...visible, ...cameras]) {
+  for (const candidate of [...visible, ...(vipTarget ? [vipTarget] : []), ...cameras]) {
     const gap = Math.abs(angleDiff(angle, bearing(candidate)));
     if (gap >= nearestArc) continue;
     nearestArc = gap;
@@ -147,6 +152,9 @@ export function interactEnvironment(world, expectedKind) {
 
 function performEnvironmentAction(world, action) {
   if (action.kind === 'SWITCH LIGHT') return flipLightSwitch(world, action.target);
+  if (action.kind === 'DROP GUN') return dropWeapon(world);
+  if (action.kind === 'TAKE GUN') return takeWeapon(world);
+  if (action.kind === 'ESCORT') return freeHostage(world, action.target);
   const { player } = world;
   if (action.kind === 'DROP') {
     dropBody(world);
@@ -157,6 +165,53 @@ function performEnvironmentAction(world, action) {
     player.dragAngle = body.x === player.x && body.y === player.y ? player.angle :
       Math.atan2(player.y - body.y, player.x - body.x);
   }
+  return true;
+}
+
+export function canDropWeapon(world) {
+  const { player } = world;
+  if (!player || player.armed === false || player.weaponLock > 0 || player.lunge) return false;
+  if (world.requireUnarmedExtract || world.mission?.requireUnarmedExtract) return true;
+  const reach = (player.radius ?? 16) + WEAPON_CARRY.dropReach;
+  for (const det of world.metalDetectors ?? []) {
+    if (!det || !Number.isFinite(det.x) || !Number.isFinite(det.y)) continue;
+    const w = det.w ?? 0, h = det.h ?? 0;
+    const cx = Math.min(det.x + w, Math.max(det.x, player.x));
+    const cy = Math.min(det.y + h, Math.max(det.y, player.y));
+    if ((player.x - cx) ** 2 + (player.y - cy) ** 2 <= reach * reach) return true;
+  }
+  return false;
+}
+
+export function droppedWeaponCandidate(world) {
+  const { player, droppedWeapon } = world;
+  if (!droppedWeapon || player.armed !== false || player.weaponLock > 0 || player.lunge) return null;
+  const walls = solidObstacles(world);
+  if (Math.hypot(player.x - droppedWeapon.x, player.y - droppedWeapon.y) > WEAPON_CARRY.dropReach) return null;
+  if (!hasLineOfSight(player.x, player.y, droppedWeapon.x, droppedWeapon.y, walls)) return null;
+  return droppedWeapon;
+}
+
+export function dropWeapon(world) {
+  const { player } = world;
+  if (player.armed === false || player.weaponLock > 0 || player.lunge) return false;
+  world.droppedWeapon = { x: player.x, y: player.y, ammo: player.ammo, reserve: player.reserve };
+  player.ammo = 0;
+  player.reserve = 0;
+  player.armed = false;
+  player.weaponLock = WEAPON_CARRY.lockTime;
+  return true;
+}
+
+export function takeWeapon(world) {
+  const dropped = droppedWeaponCandidate(world);
+  if (!dropped) return false;
+  const { player } = world;
+  player.ammo = dropped.ammo;
+  player.reserve = dropped.reserve;
+  player.armed = true;
+  player.weaponLock = WEAPON_CARRY.lockTime;
+  world.droppedWeapon = null;
   return true;
 }
 
@@ -253,6 +308,8 @@ export function* contextualActions(world, moving = false) {
     target => ({ kind: 'door', label: doorAction(world, target), target }));
   if (!moving) yield* nearestActions(accepts => objectiveInReach(world, 'INTEL', accepts),
     target => ({ kind: 'objective', label: 'COLLECT', target }));
+  yield* nearestActions(accepts => hostageCandidate(world, accepts),
+    target => ({ kind: 'ESCORT', label: 'FREE', description: 'ESCORT', target }));
   yield* nearestActions(accepts => lightSwitchCandidate(world, accepts),
     target => ({ kind: 'SWITCH LIGHT', label: 'LIGHT', description: 'SWITCH LIGHT', target }));
   if (world.player.draggedBody) {
@@ -260,6 +317,11 @@ export function* contextualActions(world, moving = false) {
   } else {
     yield* nearestActions(accepts => bodyCandidate(world, accepts),
       target => ({ kind: 'DRAG', label: 'DRAG', description: 'DRAG BODY', target }));
+  }
+  if (canDropWeapon(world)) {
+    yield { kind: 'DROP GUN', label: 'GUN', description: 'DROP GUN', target: world.player };
+  } else if (droppedWeaponCandidate(world)) {
+    yield { kind: 'TAKE GUN', label: 'TAKE GUN', description: 'TAKE GUN', target: world.droppedWeapon };
   }
   // Keep door feedback available without masking an action that can work.
   yield* nearestActions(accepts => doorCandidate(world, door => accepts(door) && !canOperateDoor(world, door)), door => {
@@ -280,6 +342,9 @@ export function interactContext(world, moving, secondary = false) {
     case 'panel': return startSabotage(world, action.target);
     case 'door': return interactDoor(world, action.target);
     case 'objective': return startObjectiveInteraction(world, moving, action.target.type, action.target);
+    case 'ESCORT':
+    case 'DROP GUN':
+    case 'TAKE GUN':
     default: return performEnvironmentAction(world, action);
   }
 }
@@ -311,6 +376,7 @@ function updateLunge(world, dt) {
 export function updatePlayer(world, controls, dt) {
   const { player } = world;
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+  player.weaponLock = Math.max(0, (player.weaponLock ?? 0) - dt);
   player.bloom = Math.max(0, player.bloom - WEAPON.bloomDecay * dt);
   for (const body of world.bodies ?? []) {
     if (body.dragMark && (body.dragMark.life -= dt) <= 0) body.dragMark = null;
@@ -343,6 +409,7 @@ export function updatePlayer(world, controls, dt) {
 }
 
 export function canReload({ player, tutorial }) {
+  if (player.armed === false) return false;
   if (tutorial?.stage === 'range' && !tutorial.rangeReloaded && player.ammo > 0) return false;
   return !player.lunge && player.ammo < WEAPON.magazine && player.reserve > 0;
 }
@@ -363,7 +430,7 @@ export function fireShot(world, angle, random = Math.random) {
   const { player, bullets, camera } = world;
   if (player.draggedBody) dropBody(world);
   if (player.fireCooldown > 0 || player.lunge) return;
-  if (player.ammo === 0) {
+  if (player.armed === false || player.ammo === 0) {
     player.fireCooldown = WEAPON.dryCooldown;
     emitSound(world, player.x, player.y, SOUND.dry, 'dry');
     world.audio?.playDryFire();
@@ -416,7 +483,7 @@ function leaveBody(world, index, lethal) {
   return body;
 }
 
-const stopsOnImpact = kind => kind === 'guard' || kind === 'camera' || kind === 'bullseye';
+const stopsOnImpact = kind => kind === 'guard' || kind === 'vip' || kind === 'camera' || kind === 'bullseye';
 
 function wallSparkAngle(wall, x, y, back) {
   let distance = Infinity, normal = back;
@@ -454,6 +521,8 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
     }
   };
   for (const guard of guards) consider(guard, GUARD.hitRadius, 'guard');
+  const vip = liveVip(world);
+  if (vip) consider(vip, vip.hitRadius ?? GUARD.hitRadius, 'vip');
   for (const camera of world.security?.cameras ?? []) {
     if (!camera.disabled) consider(camera, SECURITY.camera.hitRadius, 'camera');
   }
@@ -508,6 +577,8 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
       rememberPlayerPosition(world, origin);
       recordDetection(world, guard);
     }
+  } else if (kind === 'vip') {
+    hitVip(world, hit, bullet, direction, origin, withinDamageRange(hit));
   } else {
     emitSound(world, impactX, impactY, SOUND.impact, 'impact');
   }

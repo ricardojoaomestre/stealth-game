@@ -4,10 +4,13 @@ import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
 import { FACING_RING_SEGMENTS, FACING_RING_THICKNESS, facingRingRadius, facingRingStyle, facingRingTip } from './render/facingRing.js';
+import { drawScenarioActors } from './render/scenarioDraw.js';
 import { updateRipples } from './systems/acoustics.js';
 import { createAudioManager } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
+import { updateCheckpoint } from './systems/checkpointSystem.js';
 import { drawDoors, drawKeycards, KEY_COLORS, solidObstacles, updateDoors } from './systems/doorSystem.js';
+import { updateEscort } from './systems/escortSystem.js';
 import { canTakedown, updateGuards } from './systems/guardAI.js';
 import {
   barrelRecoil, consumeHitstop, drawFloorJuice, drawImpactJuice, drawLkpGhost, muzzleDistance,
@@ -26,6 +29,7 @@ import {
   drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, updateSecurity,
 } from './systems/securitySystem.js';
 import { drawTutorialMarker, tutorialPrompt, updateTutorial } from './systems/tutorialSystem.js';
+import { updateVip } from './systems/vipSystem.js';
 import { createVisibility, drawPeekSightline, visibilityPath } from './systems/visibilitySystem.js';
 import { createHud } from './ui/hud.js';
 
@@ -79,9 +83,25 @@ function preventMobileZoom() {
 }
 preventMobileZoom();
 
+const loadingScreen = document.querySelector('#loading-screen');
+
+function hideLoadingScreen() {
+  if (!loadingScreen || loadingScreen.hidden) return;
+  loadingScreen.hidden = true;
+  loadingScreen.setAttribute('aria-busy', 'false');
+}
+
+function splashReady() {
+  return new Promise(resolve => {
+    const image = new Image();
+    image.onload = image.onerror = () => resolve();
+    image.src = 'assets/splash.jpeg';
+  });
+}
+
 // Keep the game playable while the static CDN modules load, and on browsers
 // without WebGL 2. The 2D canvas always owns pointer input.
-import('./render/renderer3D.js').then(({ createRenderer3D }) => {
+const rendererBoot = import('./render/renderer3D.js').then(({ createRenderer3D }) => {
   renderer3D = createRenderer3D(sceneCanvas, { mobile: coarse.matches || navigator.maxTouchPoints > 0 });
   renderer3D?.resize(viewport, window.devicePixelRatio || 1);
 }).catch(error => console.warn('3D renderer unavailable; using Canvas 2D.', error));
@@ -90,7 +110,7 @@ import('./render/presencePortrait.js').then(({ paintPresencePortrait }) => {
 }).catch(() => {});
 
 function syncAlarmAudio() {
-  audio.playAlarmSiren(screen === 'play' && !rotationRequired && !hud.settingsOpen && !document.hidden &&
+  audio.playAlarmSiren(screen === 'play' && !rotationRequired && !hud.overlayOpen && !document.hidden &&
     !missionEnded(world.mission) && facilityAlarmActive(world));
 }
 
@@ -200,9 +220,13 @@ hud.bind(input.enqueue, {
   lobby() { showLobby(); },
 }, input.setPeekHeld, input.setRunHeld);
 showLobby();
+Promise.race([
+  Promise.all([splashReady(), rendererBoot]),
+  new Promise(resolve => setTimeout(resolve, 2500)),
+]).then(hideLoadingScreen);
 
 function tick(now, dt) {
-  if (screen !== 'play' || hud.settingsOpen) return;
+  if (screen !== 'play' || hud.overlayOpen) return;
   updateJuice(world, dt);
   if (consumeHitstop(world, dt)) {
     updateCameraShake(world.camera, dt);
@@ -258,6 +282,7 @@ function tick(now, dt) {
   const peeking = input.isPeeking();
   const { x, y } = world.player;
   updatePlayer(world, { movement, aiming, peeking, aim: input.getAim(now), view }, dt);
+  updateEscort(world, dt);
   if (world.juice.hitstopTimer > 0) {
     updateCameraShake(world.camera, dt);
     return;
@@ -272,7 +297,9 @@ function tick(now, dt) {
   updateDistractions(world, dt);
   updateSecurity(world, dt);
   updateGuards(world, dt);
+  updateVip(world, dt);
   updateDoors(world, dt);
+  updateCheckpoint(world, dt);
   updateRipples(world.ripples, dt);
   updateCqcCandidate(world);
   const cameraAiming = aiming && !world.player.lunge;
@@ -630,6 +657,7 @@ function drawFlatWorld(options, aim) {
   ctx.globalAlpha = 1;
   if (aiming && !cqcCandidate && !player.lunge) drawPlayerAim(player);
   for (const body of bodies) if (contains(body)) drawBody(body);
+  drawScenarioActors(ctx, world, contains);
   drawKeycards(ctx, world.keycards, contains);
   drawSecurityDevices(ctx, world, motion.matches, contains);
   drawTargets(ctx, targets, contains);
@@ -637,7 +665,7 @@ function drawFlatWorld(options, aim) {
   for (const guard of visibleGuards) drawGuard(guard, world);
   const target = world.aimTarget;
   if (aiming && target && contains(target) && !target.disabled && !target.destroyed && !cqcCandidate && !player.lunge &&
-      (guards.includes(target) || world.security.cameras.includes(target) || targets.includes(target))) {
+      (guards.includes(target) || world.security.cameras.includes(target) || targets.includes(target) || target === world.vip)) {
     drawLockBrackets(target, 44 - player.focus * 24, isLocked(player));
   }
   for (const bullet of bullets) {
@@ -712,7 +740,7 @@ document.addEventListener('visibilitychange', () => {
 
 function frame(now) {
   syncRotationPause();
-  const paused = screen !== 'play' || rotationRequired || hud.settingsOpen;
+  const paused = screen !== 'play' || rotationRequired || hud.overlayOpen;
   const dt = paused || last === null ? 0 : Math.min((now - last) / 1000, LOOP.maxFrame);
   last = now;
   accumulator += dt;

@@ -27,7 +27,13 @@ const brass = new MeshStandardMaterial({
 const red = new MeshStandardMaterial({ color: 0xc03040, roughness: 0.68, emissive: 0x5d0e1a, emissiveIntensity: 0.34 });
 const white = new MeshStandardMaterial({ color: 0xe7dce1, roughness: 0.65, emissive: 0x626677, emissiveIntensity: 0.31 });
 const tracer = glow(0xffe6a4, 2.1);
-const sharedMaterials = new Set([metal, flash, brass, red, white, tracer]);
+const detectorMetal = new MeshStandardMaterial({
+  color: 0x8fa0b3, metalness: 0.62, roughness: 0.34, emissive: 0x1d3344, emissiveIntensity: 0.4,
+});
+const detectorLamp = new MeshStandardMaterial({
+  color: 0x1a2230, metalness: 0.2, roughness: 0.4, emissive: 0x67e8f9, emissiveIntensity: 1.15,
+});
+const sharedMaterials = new Set([metal, flash, brass, red, white, tracer, detectorMetal, detectorLamp]);
 
 function glow(color, intensity) {
   return new MeshStandardMaterial({ color: 0x171a22, roughness: 0.46, metalness: 0.12, emissive: color, emissiveIntensity: intensity });
@@ -154,6 +160,64 @@ function makeTarget() {
   return { node, rings };
 }
 
+function detectorCenter(det) {
+  return { x: (det.x ?? 0) + (det.w ?? 0) / 2, y: (det.y ?? 0) + (det.h ?? 0) / 2 };
+}
+
+function makeDetectorArch(det) {
+  const node = new Group();
+  node.name = `Metal detector: ${det.id ?? ''}`;
+  const w = det.w ?? 24, h = det.h ?? 24;
+  const center = detectorCenter(det);
+  placeOnGround(node, center);
+  const alongX = w >= h;
+  const span = Math.max(w, h) * UNIT;
+  const depth = Math.max(0.08, Math.min(w, h) * UNIT);
+  const post = 0.08;
+  const height = 1.5;
+  const inset = span / 2 - post / 2;
+  if (alongX) {
+    part(node, box, detectorMetal, -inset, height / 2, 0, post, height, depth);
+    part(node, box, detectorMetal, inset, height / 2, 0, post, height, depth);
+    part(node, box, detectorMetal, 0, height, 0, span, 0.08, depth);
+    part(node, box, detectorLamp, 0, height - 0.06, 0, span * 0.42, 0.04, depth * 0.45);
+  } else {
+    part(node, box, detectorMetal, 0, height / 2, -inset, depth, height, post);
+    part(node, box, detectorMetal, 0, height / 2, inset, depth, height, post);
+    part(node, box, detectorMetal, 0, height, 0, depth, 0.08, span);
+    part(node, box, detectorLamp, 0, height - 0.06, 0, depth * 0.45, 0.04, span * 0.42);
+  }
+  node.userData.point = center;
+  return node;
+}
+
+function makeDroppedWeaponMesh() {
+  const node = new Group();
+  node.name = 'Dropped weapon';
+  part(node, bevel, metal, 0, 0.035, 0, 0.22, 0.04, 0.07);
+  part(node, box, brass, 0.03, 0.052, 0, 0.15, 0.028, 0.048);
+  part(node, box, metal, -0.07, 0.028, 0.02, 0.05, 0.05, 0.04);
+  return node;
+}
+
+function actorSpeed(actor) {
+  if (Number.isFinite(actor?.speed)) return actor.speed;
+  return Math.hypot(actor?.vx ?? 0, actor?.vy ?? 0);
+}
+
+function vipFleeing(vip) {
+  const state = `${vip?.state ?? ''}`.toLowerCase();
+  return state === 'flee' || state === 'fleeing';
+}
+
+function isVipBody(world, body) {
+  const vip = world.vip;
+  if (!vip || !body) return false;
+  if (body.sourceVip || body.role === 'vip' || (vip.id != null && body.id === vip.id)) return true;
+  return vip.state === 'dead' && !body.sourceGuard &&
+    Math.hypot((body.x ?? 0) - (vip.x ?? 0), (body.y ?? 0) - (vip.y ?? 0)) < 8;
+}
+
 function updateFacingRing({ node, outline, fill }, player) {
   placeOnGround(node, player, 0.012);
   node.rotation.y = yawFromHeading(player.angle);
@@ -167,6 +231,12 @@ function updateFacingRing({ node, outline, fill }, player) {
 export function createEntities3D(scene, glowMap) {
   const facingRing = makeFacingRing(scene);
   const guardRigs = new Map();
+  const hostageRigs = new Map();
+  const fixtureRoot = new Group();
+  scene.add(fixtureRoot);
+  const droppedWeapon = makeDroppedWeaponMesh();
+  scene.add(droppedWeapon);
+  droppedWeapon.visible = false;
   const muzzleWorld = new Vector3(), muzzleDirection = new Vector3(), peekLocal = new Vector3();
   const markers = pool(scene, () => makeMarker(glowMap));
   const devices = pool(scene, makeDevice), targets = pool(scene, makeTarget);
@@ -176,7 +246,8 @@ export function createEntities3D(scene, glowMap) {
   const flare = meshPool(scene, flareGeometry, () => glow(0xffcd94, 4));
   const pools = [markers, devices, targets, casings, bullets, sparks, flare];
   const tint = new Color();
-  let worldRef, playerRig, previousMuzzle, previousRecoil, bursts = [], hitFlashes = new WeakMap();
+  let worldRef, playerRig, vipRig, previousMuzzle, previousRecoil, bursts = [], hitFlashes = new WeakMap();
+  let detectorNodes = [], detectorListRef;
 
   function getGuardRig(guard) {
     let rig = guardRigs.get(guard);
@@ -188,9 +259,44 @@ export function createEntities3D(scene, glowMap) {
     return rig;
   }
 
+  function getHostageRig(hostage) {
+    const key = hostage.id ?? hostage;
+    let rig = hostageRigs.get(key);
+    if (!rig) {
+      rig = createHumanoidMesh({ role: 'hostage' });
+      hostageRigs.set(key, rig);
+      scene.add(rig);
+    }
+    return rig;
+  }
+
+  function disposeCivilianRigs() {
+    for (const rig of hostageRigs.values()) {
+      scene.remove(rig);
+      rig.dispose();
+    }
+    hostageRigs.clear();
+    if (vipRig) {
+      scene.remove(vipRig);
+      vipRig.dispose();
+      vipRig = null;
+    }
+  }
+
+  function rebuildFixtures(world) {
+    for (const node of detectorNodes) fixtureRoot.remove(node);
+    detectorNodes = (world.metalDetectors ?? []).filter(det => det && Number.isFinite(det.x) && Number.isFinite(det.y))
+      .map(det => {
+        const node = makeDetectorArch(det);
+        node.userData.det = det;
+        fixtureRoot.add(node);
+        return node;
+      });
+  }
+
   function placeActor(rig, actor) {
     placeOnGround(rig, actor);
-    rig.rotation.y = yawFromHeading(actor.angle);
+    rig.rotation.y = yawFromHeading(actor.angle ?? 0);
   }
 
   function marker(point, color, time, size, lift, landmark) {
@@ -222,7 +328,8 @@ export function createEntities3D(scene, glowMap) {
   function targetBursts(world, now, contains, reducedMotion) {
     // Surface/camera impacts already have particle data. Other shot impacts
     // publish a hit flash; use its rising edge for renderer-local target FX.
-    for (const entity of [...world.guards, ...world.targets, ...world.bodies.filter(body => body.lethal)]) {
+    for (const entity of [...(world.guards ?? []), ...(world.targets ?? []), ...(world.bodies ?? []).filter(body => body.lethal),
+      ...(world.vip && world.vip.state !== 'dead' ? [world.vip] : [])]) {
       const flash = entity.hitFlashTimer ?? 0;
       const previous = hitFlashes.get(entity) ?? 0;
       if (flash > previous && contains(entity)) {
@@ -254,6 +361,9 @@ export function createEntities3D(scene, glowMap) {
         rig.dispose();
       }
       guardRigs.clear();
+      disposeCivilianRigs();
+      detectorListRef = world.metalDetectors;
+      rebuildFixtures(world);
       if (playerRig) {
         scene.remove(playerRig);
         playerRig.dispose();
@@ -264,6 +374,10 @@ export function createEntities3D(scene, glowMap) {
       previousRecoil = 0;
       bursts = [];
       hitFlashes = new WeakMap();
+    }
+    if (world.metalDetectors !== detectorListRef) {
+      detectorListRef = world.metalDetectors;
+      rebuildFixtures(world);
     }
     const { contains, aiming, peeking, origin, reducedMotion, now } = options;
     const { player, mission, juice } = world;
@@ -285,6 +399,52 @@ export function createEntities3D(scene, glowMap) {
       takedown: player.lunge ? Math.max(0.01, player.lunge.elapsed / CQC.duration) : 0, reducedMotion,
     }, dt);
     updateFacingRing(facingRing, player);
+    playerRig.setSuppressor(player.armed === false ? false : player.suppressed);
+    if (player.armed === false) playerRig.weaponGroup.visible = false;
+
+    for (const rig of hostageRigs.values()) rig.visible = false;
+    for (const hostage of world.hostages ?? []) {
+      if (!hostage || !Number.isFinite(hostage.x) || !Number.isFinite(hostage.y)) continue;
+      const visible = contains(hostage);
+      const key = hostage.id ?? hostage;
+      if (!visible && !hostageRigs.has(key)) continue;
+      const rig = getHostageRig(hostage);
+      rig.visible = visible;
+      if (!visible) continue;
+      placeActor(rig, hostage);
+      updateHumanoidAnimation(rig, {
+        vx: hostage.vx, vy: hostage.vy, speed: actorSpeed(hostage),
+        isInShadow: hostage.isInShadow, reducedMotion,
+      }, dt);
+    }
+
+    const vip = world.vip;
+    const vipDead = !vip || vip.state === 'dead';
+    if (vipRig) vipRig.visible = false;
+    if (vip && !vipDead && Number.isFinite(vip.x) && Number.isFinite(vip.y) && contains(vip)) {
+      if (!vipRig) {
+        vipRig = createHumanoidMesh({ role: 'vip' });
+        scene.add(vipRig);
+      }
+      vipRig.visible = true;
+      placeActor(vipRig, vip);
+      const speed = actorSpeed(vip);
+      updateHumanoidAnimation(vipRig, {
+        vx: vip.vx, vy: vip.vy, speed,
+        runBlend: vipFleeing(vip) ? 1 : 0,
+        isHit: vip.hitFlashTimer > 0, reducedMotion,
+      }, dt);
+    }
+
+    for (const node of detectorNodes) {
+      node.visible = contains(node.userData.point);
+    }
+    const dropped = world.droppedWeapon;
+    droppedWeapon.visible = !!(dropped && Number.isFinite(dropped.x) && Number.isFinite(dropped.y) && contains(dropped));
+    if (droppedWeapon.visible) {
+      placeOnGround(droppedWeapon, dropped, 0.02);
+      droppedWeapon.rotation.y = yawFromHeading(dropped.angle ?? 0.4);
+    }
 
     for (const rig of guardRigs.values()) rig.visible = false;
     for (const guard of visibleGuards) {
@@ -299,7 +459,23 @@ export function createEntities3D(scene, glowMap) {
         isAiming: !isStunned && guard.state === 'ALERT' && speed < 8, reducedMotion,
       }, dt);
     }
-    for (const body of world.bodies) {
+    for (const body of world.bodies ?? []) {
+      if (isVipBody(world, body)) {
+        const visible = contains(body);
+        if (!visible && !vipRig) continue;
+        if (!vipRig) {
+          vipRig = createHumanoidMesh({ role: 'vip' });
+          scene.add(vipRig);
+        }
+        vipRig.visible = visible;
+        if (!visible) continue;
+        placeActor(vipRig, body);
+        updateHumanoidAnimation(vipRig, {
+          isDead: body.lethal !== false, unconscious: body.lethal === false,
+          isHit: body.hitFlashTimer > 0, isInShadow: body.isInShadow, reducedMotion,
+        }, body.hitFlashTimer > 0 ? dt : 1);
+        continue;
+      }
       const key = body.sourceGuard ?? body;
       const visible = contains(body);
       const existing = guardRigs.has(key);

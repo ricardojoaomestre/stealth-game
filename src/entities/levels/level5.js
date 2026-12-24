@@ -1,71 +1,92 @@
-import { patrol, perimeter, verticalDoor, verticalWall } from './layout.js';
+import {
+  crate, horizontalDoor, horizontalWall, patrol, perimeter, verticalDoor, verticalWall,
+} from './layout.js';
 
-const bounds = { x: 100, y: 100, w: 1320, h: 720 };
-const upperGate = [221, 336], lowerGate = [610, 721], redGate = [435, 545];
+const bounds = { x: 100, y: 100, w: 1650, h: 1040 };
+const lobbyGate = [228, 340];
+const loungeGate = [860, 972];
+const officeGate = [700, 812];
+const loungeDoor = [700, 812];
+const closetGate = [860, 972];
+const hideGate = [860, 972];
+const redGate = [500, 612];
+const suiteGate = [228, 340];
+const vaultGate = [860, 972];
 
 export default {
   id: 'executive-wing',
-  codeName: '05 // EXECUTIVE WING',
-  briefing: 'Recover the lieutenant’s Red Keycard and hack the Mainframe. Four rounds and two coins: make them count.',
-  parTime: 125,
+  codeName: '05 // EXECUTIVE FLOOR',
+  theme: 'embassy',
+  corpseAwareness: true,
+  briefing: 'Take the lieutenant’s Red Keycard, pass the red door, and hack the Mainframe. Patrols cross the kill lanes, so stash bodies in the side rooms.',
+  parTime: 150,
   bounds,
-  playerSpawn: { x: 161, y: 283, angle: 0 },
+  playerSpawn: { x: 172, y: 300, angle: 0 },
   startingAmmo: { mag: 4, reserve: 0, coins: 2 },
   walls: [
     ...perimeter(bounds),
-    ...verticalWall(427, 100, 820, [upperGate, lowerGate]),
-    ...verticalWall(967, 100, 820, [redGate]),
-    { x: 224, y: 335, w: 35, h: 155 },
-    { x: 100, y: 538, w: 195, h: 29 },
-    { x: 538, y: 220, w: 160, h: 31 },
-    { x: 657, y: 364, w: 37, h: 163 },
-    { x: 797, y: 562, w: 35, h: 142 },
-    { x: 515, y: 547, w: 92, h: 31 },
-    { x: 835, y: 202, w: 33, h: 124 },
-    { x: 991, y: 342, w: 198, h: 25 },
-    { x: 1095, y: 581, w: 159, h: 33 },
-    { x: 1264, y: 402, w: 39, h: 119 },
+    ...verticalWall(480, 100, 1140, [lobbyGate, loungeGate]),
+    ...verticalWall(1100, 100, 1140, [redGate]),
+    ...verticalWall(300, 784, 1140, [closetGate]),
+    ...verticalWall(860, 784, 1140, [hideGate]),
+    ...verticalWall(1480, 100, 444, [suiteGate]),
+    ...verticalWall(1480, 784, 1140, [vaultGate]),
+    ...horizontalWall(444, 504, 1100, [officeGate]),
+    ...horizontalWall(760, 504, 1100, [loungeDoor]),
+    crate(640, 240), crate(700, 240),
+    crate(860, 560),
+    crate(640, 1000),
+    crate(1280, 240),
+    crate(1600, 560),
   ],
   doors: [
-    verticalDoor('executive-north', 427, upperGate),
-    verticalDoor('executive-south', 427, lowerGate),
-    verticalDoor('mainframe-access', 967, redGate, { locked: true, keyColor: 'RED' }),
+    verticalDoor('lobby', 480, lobbyGate),
+    verticalDoor('lounge-west', 480, loungeGate),
+    horizontalDoor('north-office', 444, officeGate),
+    horizontalDoor('south-lounge', 760, loungeDoor),
+    verticalDoor('lounge-closet', 300, closetGate),
+    verticalDoor('lounge-hide', 860, hideGate),
+    verticalDoor('mainframe-access', 1100, redGate, { locked: true, keyColor: 'RED' }),
+    verticalDoor('east-suite', 1480, suiteGate),
+    verticalDoor('east-vault', 1480, vaultGate),
   ],
   lights: [
-    { id: 'west-lamp', x: 347, y: 378, radius: 136, isOn: true, shootable: true, switchId: 'west-switch' },
-    { id: 'executive-lamp', x: 642, y: 302, radius: 160, isOn: true, shootable: true, switchId: 'executive-switch' },
-    { id: 'office-lamp', x: 799, y: 468, radius: 146, isOn: true, shootable: true, switchId: 'office-switch' },
-    { id: 'south-lamp', x: 663, y: 665, radius: 138, isOn: true, shootable: true, switchId: 'south-switch' },
-    { id: 'secure-lamp', x: 1145, y: 468, radius: 173, isOn: true, shootable: true, switchId: 'secure-switch' },
-    { id: 'mainframe-lamp', x: 1329, y: 279, radius: 130, isOn: true, shootable: true, switchId: 'mainframe-switch' },
+    { id: 'lobby-lamp', x: 292, y: 300, radius: 136, isOn: true, shootable: true, switchId: 'lobby-switch' },
+    { id: 'gallery-lamp', x: 292, y: 620, radius: 128, isOn: true, shootable: true, switchId: 'gallery-switch' },
+    { id: 'office-lamp', x: 780, y: 250, radius: 150, isOn: true, shootable: true, switchId: 'office-switch' },
+    { id: 'hall-lamp', x: 780, y: 600, radius: 154, isOn: true, shootable: true, switchId: 'hall-switch' },
+    { id: 'lounge-lamp', x: 620, y: 960, radius: 132, isOn: true, shootable: true, switchId: 'lounge-switch' },
+    { id: 'secure-lamp', x: 1288, y: 560, radius: 158, isOn: true, shootable: true, switchId: 'secure-switch' },
+    { id: 'mainframe-lamp', x: 1620, y: 280, radius: 136, isOn: true, shootable: true, switchId: 'mainframe-switch' },
   ],
   lightSwitches: [
-    { id: 'west-switch', x: 267, y: 357, targetLightIds: ['west-lamp'] },
-    { id: 'executive-switch', x: 540, y: 259, targetLightIds: ['executive-lamp'] },
-    { id: 'office-switch', x: 702, y: 407, targetLightIds: ['office-lamp'] },
-    { id: 'south-switch', x: 605, y: 586, targetLightIds: ['south-lamp'] },
-    { id: 'secure-switch', x: 1074, y: 375, targetLightIds: ['secure-lamp'] },
-    { id: 'mainframe-switch', x: 1412, y: 271, targetLightIds: ['mainframe-lamp'] },
+    { id: 'lobby-switch', x: 472, y: 368, targetLightIds: ['lobby-lamp'] },
+    { id: 'gallery-switch', x: 472, y: 560, targetLightIds: ['gallery-lamp'] },
+    { id: 'office-switch', x: 512, y: 380, targetLightIds: ['office-lamp'] },
+    { id: 'hall-switch', x: 512, y: 560, targetLightIds: ['hall-lamp'] },
+    { id: 'lounge-switch', x: 512, y: 820, targetLightIds: ['lounge-lamp'] },
+    { id: 'secure-switch', x: 1132, y: 640, targetLightIds: ['secure-lamp'] },
+    { id: 'mainframe-switch', x: 1742, y: 248, targetLightIds: ['mainframe-lamp'] },
   ],
   guards: [
-    patrol(355, [[349, 351], [349, 670], [176, 670], [349, 670]]),
-    patrol(370, [[480, 298], [755, 298], [755, 176], [490, 176]]),
-    patrol(385, [[760, 451], [904, 451], [904, 742], [700, 742], [700, 562]], { rank: 'LIEUTENANT', carriesKey: 'RED' }),
-    patrol(375, [[477, 659], [752, 659], [752, 561], [636, 561], [636, 719]]),
-    patrol(380, [[1147, 461], [1036, 461], [1036, 716], [1340, 716], [1340, 548], [1213, 548]]),
+    patrol(355, [[400, 500], [400, 680], [280, 680], [280, 500]]),
+    patrol(370, [[620, 250], [980, 250], [980, 360], [620, 360]]),
+    patrol(385, [[640, 580], [980, 580], [980, 700], [640, 700]], { rank: 'LIEUTENANT', carriesKey: 'RED' }),
+    patrol(375, [[640, 900], [710, 900], [710, 1080], [640, 1080]]),
+    patrol(380, [[1280, 560], [1400, 560], [1400, 720], [1200, 720], [1200, 400]]),
   ],
   cameras: [
-    { x: 944, y: 137, minAngle: 1.66, maxAngle: 2.98, phase: 0.1 },
-    { x: 695, y: 805, minAngle: -2.57, maxAngle: -0.55, phase: 0.55 },
-    { x: 1409, y: 552, minAngle: 2.42, maxAngle: 3.92, phase: 0.4 },
+    { x: 1080, y: 250, minAngle: 2.28, maxAngle: 3.92, phase: 0.18 },
+    { x: 760, y: 1116, minAngle: -2.62, maxAngle: -0.52, phase: 0.5 },
+    { x: 1732, y: 560, minAngle: 2.38, maxAngle: 3.94, phase: 0.36 },
   ],
   alarmPanels: [
-    { x: 956, y: 375, wallSide: 'west' },
-    { x: 1415, y: 665, wallSide: 'west' },
+    { x: 1092, y: 700, wallSide: 'west' },
+    { x: 1742, y: 860, wallSide: 'west' },
   ],
   objectives: [
-    { id: 'red-clearance', type: 'KEYCARD', keyColor: 'RED', x: 765, y: 451, label: 'Obtain the Lieutenant’s Red Keycard' },
-    { id: 'mainframe', type: 'SABOTAGE', x: 1346, y: 275, label: 'Hack Mainframe · Red Door', holdTime: 2.6, requires: ['red-clearance'] },
+    { id: 'red-clearance', type: 'KEYCARD', keyColor: 'RED', x: 810, y: 640, label: 'Red Card' },
+    { id: 'mainframe', type: 'HACK', x: 1624, y: 196, label: 'Hack Mainframe', holdTime: 2.6, requires: ['red-clearance'] },
   ],
-  extraction: { x: 170, y: 180, radius: 42 },
+  extraction: { x: 176, y: 176, radius: 42 },
 };

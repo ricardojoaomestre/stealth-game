@@ -1,4 +1,4 @@
-import { AIM, MOVEMENT } from '../config.js';
+import { AIM, ESCORT, MOVEMENT, VIP } from '../config.js';
 import { createCamera } from '../core/camera.js';
 import { createDoors } from '../systems/doorSystem.js';
 import { createJuice } from '../systems/juiceSystem.js';
@@ -27,6 +27,8 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     stepTimer: 0,
     lunge: null,
     draggedBody: null,
+    armed: true,
+    weaponLock: 0,
   };
   const world = {
     player,
@@ -36,7 +38,9 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     ...createLighting(level.lights, level.lightSwitches),
     keycards: (level.keycards ?? []).map(card => ({ ...card })),
     targets: (level.targets ?? []).map(target => ({ ...target })),
-    mission: createMission(level.objectives, level.extraction),
+    mission: createMission(level.objectives, level.extraction, {
+      requireUnarmedExtract: level.requireUnarmedExtract === true,
+    }),
     tutorial: createTutorial(level.tutorial),
     security: createSecurity(level.cameras, level.alarmPanels),
     guards: level.guards.map(({ waypoints = [], angle: facing, ...post }) => {
@@ -62,6 +66,18 @@ export function createScenario(viewport, { level = LEVELS[0], suppressed = true,
     aimTarget: null,
     cqcCandidate: null,
     peekCandidate: null,
+    theme: level.theme ?? 'facility',
+    corpseAwareness: level.corpseAwareness !== false,
+    hostages: (level.hostages ?? []).map(hostage => ({
+      angle: 0, ...hostage, radius: ESCORT.radius, freed: false, following: false, vx: 0, vy: 0, speed: 0,
+    })),
+    vip: level.vip ? {
+      angle: 0, ...level.vip, radius: VIP.radius, hitRadius: VIP.hitRadius, state: 'idle', seesPlayer: false,
+      vx: 0, vy: 0, speed: 0, pace: 0,
+    } : null,
+    metalDetectors: (level.metalDetectors ?? []).map(gate => ({ ...gate, cooldown: 0, tripped: false })),
+    droppedWeapon: null,
+    requireUnarmedExtract: level.requireUnarmedExtract === true,
   };
   updateConcealment(world);
   return world;

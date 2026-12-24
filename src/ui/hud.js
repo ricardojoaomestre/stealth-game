@@ -25,6 +25,65 @@ function formatElapsed(seconds) {
 
 const isTouchClick = event => event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
 
+function nearMetalDetector(world) {
+  const player = world.player;
+  if (!player) return false;
+  const reach = (player.radius ?? 16) + 28;
+  for (const det of world.metalDetectors ?? []) {
+    if (!det || !Number.isFinite(det.x) || !Number.isFinite(det.y)) continue;
+    const w = det.w ?? 0, h = det.h ?? 0;
+    const cx = Math.min(det.x + w, Math.max(det.x, player.x));
+    const cy = Math.min(det.y + h, Math.max(det.y, player.y));
+    if ((player.x - cx) ** 2 + (player.y - cy) ** 2 <= reach * reach) return true;
+  }
+  return false;
+}
+
+function vipIsFleeing(vip) {
+  const state = `${vip?.state ?? ''}`.toLowerCase();
+  return state === 'flee' || state === 'fleeing';
+}
+
+function levelNumber(index) {
+  return String(index).padStart(2, '0');
+}
+
+function levelTitle(codeName) {
+  const title = `${codeName ?? ''}`.split('//')[1];
+  return (title ?? codeName ?? '').trim();
+}
+
+function makeLevelTile(doc, option, index) {
+  const tile = doc.createElement('button');
+  const number = levelNumber(index);
+  const title = levelTitle(option.codeName);
+  tile.type = 'button';
+  tile.className = 'lobby-level';
+  tile.dataset.levelId = option.id;
+  tile.setAttribute('role', 'listitem');
+  if (!option.unlocked) {
+    tile.disabled = true;
+    tile.setAttribute('aria-label', `${number} locked`);
+    const num = doc.createElement('span');
+    num.className = 'lobby-level-number';
+    num.textContent = number;
+    const lock = doc.createElement('span');
+    lock.className = 'lobby-lock';
+    lock.setAttribute('aria-hidden', 'true');
+    tile.append(num, lock);
+    return tile;
+  }
+  tile.setAttribute('aria-label', `${number} ${title}`);
+  const num = doc.createElement('span');
+  num.className = 'lobby-level-number';
+  num.textContent = number;
+  const name = doc.createElement('span');
+  name.className = 'lobby-level-title';
+  name.textContent = title;
+  tile.append(num, name);
+  return tile;
+}
+
 function bindTap(button, activate) {
   const touches = new Set();
   let touchRelease = -Infinity;
@@ -134,12 +193,20 @@ export function createHud(root = document, { audio } = {}) {
   const suppressor = byId('btn-suppressor');
   const sfx = byId('btn-sfx');
   const menu = byId('menu-toggle');
+  const pauseButton = byId('btn-pause');
   const header = byId('game-hud');
   const drawer = byId('controls-drawer');
+  const pauseMenu = byId('pause-menu');
+  const pauseResume = byId('btn-pause-resume');
+  const exitLobby = byId('btn-exit-lobby');
   const debugTools = byId('debug-tools');
   const settingsClose = byId('btn-settings-close');
   const skipTraining = byId('btn-skip-training');
   const lobby = byId('lobby');
+  const lobbyHome = byId('lobby-home');
+  const lobbyPicker = byId('lobby-picker');
+  const lobbyGrid = byId('lobby-level-grid');
+  const lobbyBack = byId('btn-lobby-back');
   const loadGame = byId('btn-load-game');
   const select = byId('mission-select');
   const sandbox = byId('sandbox-unlock');
@@ -163,17 +230,58 @@ export function createHud(root = document, { audio } = {}) {
   const takedowns = byId('summary-takedowns');
   const time = byId('summary-time');
   const breakdown = byId('summary-breakdown-value');
+  drawer.hidden = true;
+  pauseMenu.hidden = true;
+  lobbyPicker.hidden = true;
+  lobbyHome.hidden = false;
   let releasePeek = () => {};
   let releaseRun = () => {};
   let levelManager;
   let debugMode = false;
+  let playing = false;
   let onSettingsChange = () => {};
+  let progressionApi = {};
+
+  function overlayOpen() {
+    return !drawer.hidden || !pauseMenu.hidden;
+  }
+
+  function notifyOverlay() {
+    onSettingsChange(overlayOpen());
+  }
 
   function showDrawer(open) {
     drawer.hidden = !open;
     menu.setAttribute('aria-expanded', String(open));
     root.documentElement?.classList.toggle('settings-open', open);
-    onSettingsChange(open);
+    notifyOverlay();
+  }
+
+  function showPause(open) {
+    pauseMenu.hidden = !open;
+    pauseButton.setAttribute('aria-expanded', String(open));
+    root.documentElement?.classList.toggle('pause-open', open);
+    if (open) {
+      releasePeek();
+      releaseRun();
+      pauseResume.focus?.({ preventScroll: true });
+    } else if (playing) {
+      byId('game')?.focus?.({ preventScroll: true });
+    }
+    notifyOverlay();
+  }
+
+  function showLobbyPicker(open) {
+    lobbyHome.hidden = open;
+    lobbyPicker.hidden = !open;
+    if (open) updateLevelPicker(levelManager);
+  }
+
+  function updateLevelPicker(levels) {
+    if (!levels?.options || !lobbyGrid.replaceChildren) return;
+    const doc = lobbyGrid.ownerDocument ?? root;
+    const tiles = levels.options().map((option, index) => makeLevelTile(doc, option, index));
+    lobbyGrid.replaceChildren(...tiles);
   }
 
   function showDebrief() {
@@ -197,6 +305,11 @@ export function createHud(root = document, { audio } = {}) {
 
   menu.addEventListener('click', () => showDrawer(drawer.hidden));
   settingsClose.addEventListener('click', () => showDrawer(false));
+  pauseButton.addEventListener('click', () => {
+    if (!playing || summary.open) return;
+    showPause(pauseMenu.hidden);
+  });
+  pauseResume.addEventListener('click', () => showPause(false));
   summary.addEventListener('cancel', event => {
     event.preventDefault();
     if (missionPicker.hidden) return;
@@ -204,9 +317,19 @@ export function createHud(root = document, { audio } = {}) {
     levelSelect.focus({ preventScroll: true });
   });
   root.addEventListener('keydown', event => {
-    if (event.code !== 'Escape' || drawer.hidden) return;
-    showDrawer(false);
-    menu.focus();
+    if (event.code !== 'Escape') return;
+    if (!drawer.hidden) {
+      showDrawer(false);
+      menu.focus?.();
+      return;
+    }
+    if (!pauseMenu.hidden) {
+      showPause(false);
+      return;
+    }
+    if (!playing || summary.open || !lobby.hidden) return;
+    event.preventDefault?.();
+    showPause(true);
   });
 
   function updateSelector(levels) {
@@ -223,12 +346,14 @@ export function createHud(root = document, { audio } = {}) {
     select.value = levels.current.id;
     sandbox.checked = levels.sandbox;
     loadGame.disabled = !levels.hasSave;
+    if (!lobbyPicker.hidden) updateLevelPicker(levels);
   }
 
   function updateSummary(mission, levels) {
     if (!missionEnded(mission) || summary.open) return;
     intro.hidden = true;
       showDrawer(false);
+      showPause(false);
       releasePeek();
       releaseRun();
     showDebrief();
@@ -264,6 +389,8 @@ export function createHud(root = document, { audio } = {}) {
   return {
     closeDrawer: () => { if (!drawer.hidden) showDrawer(false); },
     get settingsOpen() { return !drawer.hidden; },
+    get pauseOpen() { return !pauseMenu.hidden; },
+    get overlayOpen() { return overlayOpen(); },
     setDebug(enabled) {
       debugMode = !!enabled;
       debugTools.hidden = !debugMode;
@@ -276,16 +403,21 @@ export function createHud(root = document, { audio } = {}) {
     },
     showLobby(levels) {
       if (summary.open) summary.close();
+      playing = false;
+      showPause(false);
       showDrawer(false);
       releasePeek();
       releaseRun();
       skipTraining.hidden = true;
       lobby.hidden = false;
+      showLobbyPicker(false);
       root.documentElement?.classList.add('in-lobby');
       if (levels) updateSelector(levels);
     },
     showPlay() {
+      playing = true;
       lobby.hidden = true;
+      showLobbyPicker(false);
       root.documentElement?.classList.remove('in-lobby');
     },
     setSettingsListener(listener) { onSettingsChange = listener ?? (() => {}); },
@@ -310,9 +442,12 @@ export function createHud(root = document, { audio } = {}) {
     updateSelector,
     showLevel(levels, focus) {
       if (summary.open) summary.close();
+      playing = true;
       releasePeek();
+      showPause(false);
       showDrawer(false);
       lobby.hidden = true;
+      showLobbyPicker(false);
       root.documentElement?.classList.remove('in-lobby');
       updateSelector(levels);
       updateKeycards(levels.world.player);
@@ -327,8 +462,9 @@ export function createHud(root = document, { audio } = {}) {
       intro.hidden = !!levels.world.tutorial;
     },
     bind(enqueue, progression, setPeekHeld = () => {}, setRunHeld = () => {}) {
+      progressionApi = progression ?? {};
       const stopPress = event => event.stopPropagation();
-      for (const button of [...Object.values(actions).map(action => action.button), run, skipTraining, menu]) {
+      for (const button of [...Object.values(actions).map(action => action.button), run, skipTraining, menu, pauseButton]) {
         button.addEventListener('pointerdown', stopPress);
         button.addEventListener('touchstart', stopPress, { passive: true });
       }
@@ -341,7 +477,20 @@ export function createHud(root = document, { audio } = {}) {
       byId('btn-new-game').addEventListener('click', () => {
         progression.startNew?.({ skipTutorial: byId('skip-tutorial').checked });
       });
-      loadGame.addEventListener('click', () => progression.loadGame?.());
+      loadGame.addEventListener('click', () => {
+        if (loadGame.disabled || !levelManager?.hasSave) return;
+        showLobbyPicker(true);
+      });
+      lobbyBack.addEventListener('click', () => showLobbyPicker(false));
+      lobbyGrid.addEventListener('click', event => {
+        const tile = event.target.closest?.('.lobby-level');
+        if (!tile || tile.disabled) return;
+        progressionApi.select?.(tile.dataset.levelId);
+      });
+      exitLobby.addEventListener('click', () => {
+        showPause(false);
+        progressionApi.lobby?.();
+      });
       byId('btn-lobby-settings').addEventListener('click', () => showDrawer(true));
       select.addEventListener('change', () => progression.select(select.value));
       sandbox.addEventListener('change', () => progression.sandbox(sandbox.checked));
@@ -412,9 +561,20 @@ export function createHud(root = document, { audio } = {}) {
       if (mission.phase === 'COMPLETE') badge(objective, 'Mission complete', 'safe');
       else if (mission.phase === 'COMPROMISED') badge(objective, 'Mission compromised', 'danger');
       else if (exposed) badge(objective, 'Break line of sight!', 'danger');
-      else if (primary?.label === 'LOCKED') badge(objective, primary.description, 'warn');
+      else if (player.armed !== false && nearMetalDetector(world)) badge(objective, 'Drop weapon', 'warn');
+      else if (vipIsFleeing(world.vip)) badge(objective, 'VIP fleeing', 'danger');
+      else if (primary?.label === 'LOCKED' || secondary?.label === 'LOCKED') {
+        badge(objective, (primary?.label === 'LOCKED' ? primary : secondary).description, 'warn');
+      }
       else if (primary?.label === 'UNLOCK' || (!touch && secondary?.label === 'UNLOCK')) {
         badge(objective, touch ? 'Keycard ready · UNLOCK' : `UNLOCK [${primary?.label === 'UNLOCK' ? 'F' : 'C'}]`, 'safe');
+      }
+      else if (mission.phase === 'EXTRACT' && (world.hostages ?? []).some(hostage => hostage?.following)) {
+        badge(objective, 'Escort to extraction', 'safe');
+      }
+      else if (player.armed === false && mission.phase === 'EXTRACT' &&
+          (mission.requireUnarmedExtract || world.requireUnarmedExtract)) {
+        badge(objective, 'Unarmed', 'warn');
       }
       else if (training) badge(objective, 'Field Training');
       else if (mission.phase === 'EXTRACT') badge(objective, 'Objectives secured · Reach green extraction', 'safe');

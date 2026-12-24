@@ -49,6 +49,8 @@ export function makePlayer(overrides = {}) {
     fireCooldown: 0,
     stepTimer: 0,
     lunge: null,
+    armed: true,
+    weaponLock: 0,
     ...overrides,
   };
 }
@@ -80,6 +82,11 @@ export function makeWorld(overrides = {}) {
     camera: { trauma: 0, x: 0, y: 0, time: 0 },
     cqcCandidate: null,
     aimTarget: null,
+    corpseAwareness: true,
+    hostages: [],
+    vip: null,
+    metalDetectors: [],
+    droppedWeapon: null,
     ...overrides,
   };
 }

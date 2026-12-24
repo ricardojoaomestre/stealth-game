@@ -110,6 +110,27 @@ export const BODY_DRAG = {
   markDuration: 0.32,
 };
 
+export const WEAPON_CARRY = {
+  dropReach: 36,
+  lockTime: 0.4,
+};
+
+export const CHECKPOINT = {
+  rearm: 0.6,
+};
+
+export const ESCORT = {
+  radius: 14,
+  reach: 44,
+  followDistance: 34,
+};
+
+export const VIP = {
+  radius: 16,
+  hitRadius: 18,
+  escapeReach: 28,
+};
+
 export const GUARD = {
   radius: 16,
   hitRadius: 18,

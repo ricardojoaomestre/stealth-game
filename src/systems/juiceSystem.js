@@ -46,6 +46,7 @@ export function updateKnockbacks(world, dt) {
     entity.knockback = Math.hypot(vx, vy) > JUICE.slideStopSpeed ? { vx, vy } : null;
   }
   for (const guard of world.guards) slide(guard, GUARD.radius);
+  if (world.vip && world.vip.state !== 'dead') slide(world.vip, world.vip.radius ?? GUARD.radius);
   for (const body of world.bodies ?? []) {
     if (body !== world.player.draggedBody) slide(body, BODY_DRAG.radius);
   }

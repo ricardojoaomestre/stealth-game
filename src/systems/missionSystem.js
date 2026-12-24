@@ -13,12 +13,13 @@ const FAILURE_REASONS = {
   camera: 'Caught by Security Camera',
   body: 'Downed Body Discovered',
   alarm: 'Facility Alarm Triggered',
+  vip: 'VIP Escaped',
 };
 
 export const isDeskObjective = ({ type }) => type === 'HACK' || type === 'SABOTAGE' || type === 'INTEL';
 const isHack = ({ type }) => type === 'HACK' || type === 'SABOTAGE';
 
-export function createMission(objectives, extraction) {
+export function createMission(objectives, extraction, extras = {}) {
   const { width: w, depth: h, reach } = OBJECTIVE_DESK;
   const points = objectives.map(({ requires = [], ...spec }) => {
     const desk = isDeskObjective(spec) ? { x: spec.x - w / 2, y: spec.y - h / 2, w, h } : null;
@@ -37,6 +38,7 @@ export function createMission(objectives, extraction) {
     interactionTarget: null,
     elapsed: 0,
     metrics: { detections: 0, kills: 0, shotsFired: 0, takedowns: 0, alarms: 0 },
+    requireUnarmedExtract: extras.requireUnarmedExtract === true,
   };
 }
 
@@ -63,7 +65,9 @@ export const isObjectiveAvailable = (mission, objective) =>
   !objective.completed && objective.requires.every(id => mission.completed.has(id));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const objectiveColor = objective => isHack(objective) ? '#fde68a' : '#7dd3fc';
-const actionObjective = objective => objective.type === 'DOOR' || objective.type === 'KEYCARD';
+const actionObjective = objective =>
+  objective.type === 'DOOR' || objective.type === 'KEYCARD' ||
+  objective.type === 'RESCUE' || objective.type === 'ELIMINATE';
 
 function nearestObjective(mission, player, accepts = () => true) {
   let nearest = null;
@@ -134,7 +138,11 @@ export function updateMission(world, dt, moving = false) {
     for (const objective of mission.objectives) {
       if (!isObjectiveAvailable(mission, objective)) continue;
       if (objective.type === 'DOOR' && world.doors?.some(door => door.id === objective.doorId && door.playerOpened) ||
-          objective.type === 'KEYCARD' && player.keycards?.has(objective.keyColor)) complete(objective);
+          objective.type === 'KEYCARD' && player.keycards?.has(objective.keyColor) ||
+          objective.type === 'RESCUE' && world.hostages?.some(hostage => hostage.id === objective.hostageId && hostage.freed) ||
+          objective.type === 'ELIMINATE' && world.vip?.id === objective.vipId && world.vip.state === 'dead') {
+        complete(objective);
+      }
     }
     const settled = !moving && !player.lunge && player.speed <= SETTLED_SPEED;
     const requested = mission.interactionTarget;
@@ -153,10 +161,20 @@ export function updateMission(world, dt, moving = false) {
         if (isHack(target)) world.audio?.playPanelInteract();
       }
     }
-  } else if ((!world.tutorial || world.tutorial.extractionReady) &&
-      isInside(player, mission.extraction, solidObstacles(world))) {
+  } else if ((!world.tutorial || world.tutorial.extractionReady) && canExtract(world)) {
     mission.phase = 'COMPLETE';
   }
+}
+
+function canExtract(world) {
+  const { mission, player } = world;
+  const walls = solidObstacles(world);
+  if (!isInside(player, mission.extraction, walls)) return false;
+  if (mission.requireUnarmedExtract && player.armed !== false) return false;
+  for (const hostage of world.hostages ?? []) {
+    if (hostage.freed && !isInside(hostage, mission.extraction, walls)) return false;
+  }
+  return true;
 }
 
 function drawMarker(ctx, { x, y, radius }, label, color, progress) {
@@ -252,7 +270,9 @@ export function drawMission(ctx, mission, reducedMotion, visible) {
       drawIntel(ctx, objective, objectiveColor(objective));
       continue;
     }
-    const label = { HACK: 'HACK', SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD' }[objective.type] ?? 'INTEL';
+    const label = {
+      HACK: 'HACK', SABOTAGE: 'HACK', DOOR: 'ACCESS', KEYCARD: 'KEYCARD', RESCUE: 'RESCUE', ELIMINATE: 'VIP',
+    }[objective.type] ?? 'INTEL';
     drawMarker(ctx, objective, label, objectiveColor(objective), actionObjective(objective) ? 0 :
       objective.progress / objective.holdTime);
   }

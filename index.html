@@ -4,7 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0f0f12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Stealth Shooter">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Stealth Shooter</title>
+  <link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="assets/splash.jpeg" as="image">
   <link rel="stylesheet" href="styles.css">
   <script type="importmap">
     {
@@ -18,6 +27,9 @@
   <script type="module" src="src/main.js"></script>
 </head>
 <body>
+  <div id="loading-screen" role="status" aria-live="polite" aria-busy="true">
+    <p class="loading-label">Loading</p>
+  </div>
   <main id="game-shell" aria-label="Stealth Shooter">
     <canvas id="scene-3d" aria-hidden="true" hidden></canvas>
     <canvas id="game" tabindex="0" aria-label="Stealth Shooter playfield">
@@ -29,7 +41,7 @@
       <p class="summary-label">Campaign</p>
       <h1 id="lobby-title">Stealth Shooter</h1>
       <p id="lobby-briefing">Silent movement, shadowed routes, and a clean extraction.</p>
-      <div class="lobby-actions">
+      <div class="lobby-actions" id="lobby-home">
         <button type="button" class="pill" id="btn-new-game">New Game</button>
         <label class="game-check" for="skip-tutorial">
           <input id="skip-tutorial" type="checkbox">
@@ -38,6 +50,12 @@
         </label>
         <button type="button" class="pill" id="btn-load-game" disabled>Load Game</button>
         <button type="button" class="pill" id="btn-lobby-settings">Settings</button>
+      </div>
+      <div id="lobby-picker" hidden>
+        <p class="summary-label">Load Game</p>
+        <h2 id="lobby-picker-title">Select a level</h2>
+        <div class="lobby-level-grid" id="lobby-level-grid" role="list"></div>
+        <button type="button" class="pill" id="btn-lobby-back">Back</button>
       </div>
     </section>
 
@@ -87,6 +105,12 @@
           <span class="badge keycard" id="card-cyan" hidden>CYAN KEY</span>
         </div>
 
+        <button type="button" class="pill" id="btn-pause" aria-label="Pause" aria-controls="pause-menu" aria-expanded="false">
+          <svg class="pause-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3" y="2" width="3.5" height="12" rx="0.8"/>
+            <rect x="9.5" y="2" width="3.5" height="12" rx="0.8"/>
+          </svg>
+        </button>
         <button type="button" class="pill" id="menu-toggle" aria-label="Settings" aria-controls="controls-drawer" aria-expanded="false">
           <span aria-hidden="true">⚙</span>
         </button>
@@ -113,6 +137,7 @@
         <span class="keybind" id="key-coin"><kbd>G</kbd> Coin</span>
         <span class="keybind" id="key-reload" aria-disabled="true"><kbd>R</kbd> Reload</span>
         <span class="keybind" id="key-peek" aria-disabled="true"><kbd>E</kbd> Hold to Peek</span>
+        <span class="keybind"><kbd>Esc</kbd> Pause</span>
         <span class="keybind" id="key-interact" aria-disabled="true"><kbd>[F]</kbd> <span id="interact-label">ACT</span></span>
         <span class="keybind" id="key-interact-secondary" hidden><kbd>[C]</kbd> <span id="interact-secondary-label"></span></span>
         <span class="badge" id="focus-status" hidden></span>
@@ -129,6 +154,17 @@
         </aside>
       </div>
     </div>
+
+    <section id="pause-menu" aria-labelledby="pause-title" hidden>
+      <div class="menu-panel">
+        <p class="summary-label">Paused</p>
+        <h1 id="pause-title">Paused</h1>
+        <div class="settings">
+          <button type="button" class="pill" id="btn-pause-resume">Resume</button>
+          <button type="button" class="pill" id="btn-exit-lobby">Exit to lobby</button>
+        </div>
+      </div>
+    </section>
 
     <section id="controls-drawer" aria-labelledby="controls-title" hidden>
       <div class="menu-panel">

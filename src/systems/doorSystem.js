@@ -121,11 +121,13 @@ export function doorAction(world, door) {
   return world.player.keycards?.has(door.keyColor) ? 'UNLOCK' : 'LOCKED';
 }
 
-function doorwayOccupied({ player, guards, bodies = [] }, door) {
+function doorwayOccupied({ player, guards, bodies = [], hostages = [], vip }, door) {
   return circleAabb(player.x, player.y, player.radius, door) ||
     (player.lunge && !isCirclePathClear(player.x, player.y, player.lunge.x, player.lunge.y, player.radius, [door])) ||
     guards.some(guard => circleAabb(guard.x, guard.y, GUARD.radius, door)) ||
-    bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, door));
+    bodies.some(body => circleAabb(body.x, body.y, BODY_DRAG.radius, door)) ||
+    hostages.some(hostage => circleAabb(hostage.x, hostage.y, hostage.radius ?? 14, door)) ||
+    (vip && vip.state !== 'dead' && circleAabb(vip.x, vip.y, vip.radius ?? GUARD.radius, door));
 }
 
 function closeDoor(door) {

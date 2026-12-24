@@ -1,102 +1,72 @@
+import {
+  crate, horizontalDoor, horizontalWall, patrol, perimeter, verticalDoor, verticalWall,
+} from './layout.js';
+
+const bounds = { x: 100, y: 100, w: 1400, h: 900 };
+const westSplit = 520;
+const eastSplit = 1120;
+const westNorth = [300, 420];
+const westSouth = [700, 820];
+const vault = [430, 550];
+const cardGate = [240, 360];
+
 export default {
   id: 'command-vault',
-  codeName: '03 // COMMAND VAULT',
-  briefing: 'Hack the Security Terminal to open the vault, recover the Classified Drive, and get out.',
-  parTime: 90,
-  bounds: { x: 100, y: 100, w: 1160, h: 730 },
-  playerSpawn: { x: 168, y: 326, angle: 0 },
-  startingAmmo: { mag: 4, reserve: 2, coins: 3 },
+  codeName: '03 // RECORDS OFFICE',
+  briefing: 'Collect the yellow keycard, unlock the records door, recover the intel, and extract.',
+  parTime: 110,
+  theme: 'office',
+  corpseAwareness: false,
+  bounds,
+  playerSpawn: { x: 176, y: 360, angle: 0 },
+  startingAmmo: { mag: 5, reserve: 4, coins: 3 },
   walls: [
-    { x: 76, y: 76, w: 1208, h: 24 },
-    { x: 76, y: 830, w: 1208, h: 24 },
-    { x: 76, y: 100, w: 24, h: 730 },
-    { x: 1260, y: 100, w: 24, h: 730 },
-    { x: 470, y: 100, w: 24, h: 170 },
-    { x: 470, y: 390, w: 24, h: 210 },
-    { x: 470, y: 720, w: 24, h: 110 },
-    { x: 100, y: 440, w: 180, h: 24 },
-    { x: 380, y: 440, w: 90, h: 24 },
-    { x: 494, y: 440, w: 206, h: 24 },
-    { x: 810, y: 440, w: 90, h: 24 },
-    // The vault has a single entrance, opened by the terminal.
-    { x: 900, y: 100, w: 24, h: 435 },
-    { x: 900, y: 535, w: 24, h: 115, opensAfter: 'security-terminal' },
-    { x: 900, y: 650, w: 24, h: 180 },
-    { x: 924, y: 379, w: 190, h: 24 },
-    { x: 232, y: 221, w: 116, h: 32 },
-    { x: 235, y: 570, w: 110, h: 34 },
-    { x: 583, y: 180, w: 180, h: 35 },
-    { x: 600, y: 535, w: 38, h: 123 },
-    { x: 742, y: 695, w: 100, h: 38 },
-    { x: 1004, y: 590, w: 33, h: 103 },
-    { x: 1090, y: 507, w: 115, h: 32 },
-    { x: 1005, y: 765, w: 165, h: 18 },
+    ...perimeter(bounds),
+    ...verticalWall(westSplit, 100, 1000, [westNorth, westSouth]),
+    ...verticalWall(eastSplit, 100, 1000, [vault]),
+    ...horizontalWall(640, 100, 520, [cardGate]),
+    crate(330, 210, 50, 46),
+    crate(400, 500, 48, 44),
+    crate(400, 860, 50, 46),
+    crate(700, 240, 52, 46),
+    crate(860, 700, 54, 48),
+    crate(980, 280, 48, 44),
+    crate(1288, 540, 50, 46),
   ],
   doors: [
-    { id: 'command-entry', x: 470, y: 270, w: 24, h: 120, hinge: 'top' },
-    { id: 'command-quarters', x: 280, y: 440, w: 100, h: 24, hinge: 'left' },
-    { id: 'command-aisle', x: 700, y: 440, w: 110, h: 24, hinge: 'left' },
+    verticalDoor('west-north', westSplit, westNorth),
+    verticalDoor('west-south', westSplit, westSouth),
+    verticalDoor('records-vault', eastSplit, vault, { locked: true, keyColor: 'YELLOW' }),
+    horizontalDoor('card-room', 640, cardGate),
   ],
   lights: [
-    { id: 'quarters-lamp', x: 363, y: 347, radius: 140, isOn: true, shootable: true, switchId: 'quarters-switch' },
-    { id: 'command-lamp', x: 657, y: 344, radius: 172, isOn: true, shootable: true, switchId: 'command-switch' },
-    { id: 'terminal-lamp', x: 812, y: 198, radius: 112, isOn: true, shootable: true, switchId: 'command-switch' },
-    { id: 'aisle-lamp', x: 770, y: 574, radius: 142, isOn: true, shootable: true, switchId: 'aisle-switch' },
-    { id: 'vault-lamp', x: 1152, y: 653, radius: 145, isOn: true, shootable: true, switchId: 'vault-switch' },
+    { id: 'lobby-lamp', x: 300, y: 360, radius: 142, isOn: true, shootable: true, switchId: 'lobby-switch' },
+    { id: 'card-lamp', x: 300, y: 820, radius: 130, isOn: true, shootable: true, switchId: 'card-switch' },
+    { id: 'hall-lamp', x: 820, y: 490, radius: 158, isOn: true, shootable: true, switchId: 'hall-switch' },
+    { id: 'records-lamp', x: 1320, y: 300, radius: 150, isOn: true, shootable: true, switchId: 'records-switch' },
   ],
   lightSwitches: [
-    { id: 'quarters-switch', x: 353, y: 247, targetLightIds: ['quarters-lamp'] },
-    { id: 'command-switch', x: 502, y: 406, targetLightIds: ['command-lamp', 'terminal-lamp'] },
-    { id: 'aisle-switch', x: 646, y: 602, targetLightIds: ['aisle-lamp'] },
-    { id: 'vault-switch', x: 1045, y: 619, targetLightIds: ['vault-lamp'] },
+    { id: 'lobby-switch', x: 112, y: 360, targetLightIds: ['lobby-lamp'] },
+    { id: 'card-switch', x: 112, y: 820, targetLightIds: ['card-lamp'] },
+    { id: 'hall-switch', x: 556, y: 250, targetLightIds: ['hall-lamp'] },
+    { id: 'records-switch', x: 1488, y: 220, targetLightIds: ['records-lamp'] },
   ],
+  keycards: [{ x: 280, y: 820, color: 'YELLOW' }],
   guards: [
-    {
-      x: 350, y: 390, visionRange: 355, visionHalfAngle: 0.47,
-      waypoints: [
-        { x: 350, y: 390, wait: 0.65 }, { x: 350, y: 535, wait: 0.65 },
-        { x: 415, y: 535, wait: 0.6 }, { x: 415, y: 655, wait: 0.8 },
-        { x: 415, y: 535, wait: 0.55 }, { x: 340, y: 535, wait: 0.55 },
-        { x: 340, y: 390, wait: 0.7 }, { x: 415, y: 330, wait: 0.9 },
-      ],
-    },
-    {
-      x: 544, y: 371, visionRange: 365, visionHalfAngle: 0.49,
-      waypoints: [
-        { x: 544, y: 371, wait: 0.55 }, { x: 802, y: 371, wait: 0.7 },
-        { x: 802, y: 253, wait: 0.8 }, { x: 544, y: 253, wait: 0.65 },
-      ],
-    },
-    {
-      x: 850, y: 586, visionRange: 375, visionHalfAngle: 0.49,
-      waypoints: [
-        { x: 850, y: 586, wait: 0.9 }, { x: 752, y: 586, wait: 0.65 },
-        { x: 752, y: 405, wait: 0.7 }, { x: 752, y: 668, wait: 0.6 },
-        { x: 851, y: 668, wait: 0.65 },
-      ],
-    },
-    {
-      x: 1190, y: 562, visionRange: 380, visionHalfAngle: 0.51,
-      waypoints: [
-        { x: 1190, y: 562, wait: 0.6 }, { x: 1078, y: 562, wait: 0.75 },
-        { x: 1078, y: 747, wait: 0.95 }, { x: 1190, y: 747, wait: 0.7 },
-      ],
-    },
+    patrol(350, [[360, 300, 0.7], [360, 470, 0.8], [220, 470, 0.7], [220, 300, 0.8]], { visionHalfAngle: 0.45 }),
+    patrol(365, [[720, 520, 0.7], [960, 520, 0.9], [960, 760, 0.8], [720, 760, 0.7]], { visionHalfAngle: 0.47 }),
+    patrol(370, [[1280, 620, 0.8], [1380, 620, 0.7], [1380, 840, 0.9], [1280, 840, 0.8]], { visionHalfAngle: 0.48 }),
   ],
   cameras: [
-    { x: 888, y: 415, minAngle: 2.85, maxAngle: 4.5, phase: 0.17 },
-    { x: 935, y: 420, minAngle: 0.13, maxAngle: 1.65, phase: 0.57 },
+    { id: 'hall-cam', x: 1088, y: 300, minAngle: 1.05, maxAngle: 2.35, phase: 0.35 },
   ],
   alarmPanels: [
-    { x: 499, y: 402, wallSide: 'east' },
-    { x: 1255, y: 680, wallSide: 'west' },
+    { id: 'hall-panel', x: 1000, y: 112, wallSide: 'south', linkedCameraId: 'hall-cam' },
+    { x: 549, y: 250, wallSide: 'east' },
   ],
   objectives: [
-    { id: 'security-terminal', type: 'SABOTAGE', x: 828, y: 149, label: 'Security Terminal', holdTime: 2 },
-    {
-      id: 'classified-drive', type: 'INTEL', x: 1208, y: 696, label: 'Classified Drive',
-      holdTime: 1.75, requires: ['security-terminal'],
-    },
+    { id: 'yellow-card', type: 'KEYCARD', keyColor: 'YELLOW', x: 280, y: 820, label: 'Yellow Card' },
+    { id: 'case-file', type: 'INTEL', x: 1380, y: 196, label: 'Case File', holdTime: 1.5, requires: ['yellow-card'] },
   ],
-  extraction: { x: 160, y: 165, radius: 42 },
+  extraction: { x: 176, y: 196, radius: 42 },
 };

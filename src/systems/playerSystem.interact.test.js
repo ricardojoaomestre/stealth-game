@@ -36,7 +36,11 @@ describe('contextual action selection', () => {
       doors: createDoors([{ x: 30, y: -20, w: 12, h: 40, locked: true }]),
       audio: { playLockedBuzz: vi.fn() },
     });
+    expect([...contextualActions(world)].map(action => action.label)).toEqual(['LOCKED']);
     expect(interactContext(world, false, true)).toBe(false);
+    expect(interactContext(world)).toBe(true);
+    expect(world.audio.playLockedBuzz).toHaveBeenCalledOnce();
+    world.audio.playLockedBuzz.mockClear();
     world.bodies = [{ x: 10, y: 0 }];
     expect([...contextualActions(world)].map(action => action.label)).toEqual(['DRAG', 'LOCKED']);
     expect(interactContext(world, false, true)).toBe(true);
@@ -58,7 +62,7 @@ describe('contextual action selection', () => {
 
   it('starts the shown objective even if another objective is closer', () => {
     const world = worldWith({ mission: createMission([terminal, intel], { x: 500, y: 0 }) });
-    expect([...contextualActions(world, true)]).toEqual([]);
+    expect([...contextualActions(world, true)].map(action => action.label)).toEqual([]);
     expect(interactContext(world, false)).toBe(true);
     updateMission(world, STEP);
     expect(world.mission.objectives.map(objective => objective.progress)).toEqual([STEP, 0]);

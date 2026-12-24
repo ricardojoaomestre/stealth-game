@@ -30,7 +30,7 @@ describe('level manager', () => {
     expect(manager.current).toBe(tutorial);
     expect(manager.world.player.autoLockEnabled).toBe(true);
     expect(manager.hasSave).toBe(false);
-    expect(manager.options().map(option => option.unlocked)).toEqual([true, true, false, false, false, false, false]);
+    expect(manager.options().map(option => option.unlocked)).toEqual(LEVELS.map((_, index) => index <= 1));
     expect(manager.load(second.id)).toBe(false);
     manager.world.mission.phase = 'COMPROMISED';
     manager.recordCompletion();
@@ -101,8 +101,9 @@ describe('level manager', () => {
 
   it('rebuilds transient state on switching and replay while preserving control settings', () => {
     const manager = createLevelManager(viewport, { storage: memoryStorage() });
+    const foundry = getLevel('black-site-reactor');
     manager.setSandbox(true);
-    manager.load(third.id);
+    manager.load(foundry.id);
     const dirty = manager.world;
     dirty.bullets.push({});
     dirty.coins.push({});
@@ -119,15 +120,15 @@ describe('level manager', () => {
     dirty.doors[0].isOpen = true;
     dirty.guards[0].waypoints[0].wait = -1;
     dirty.aimTarget = dirty.cqcCandidate = dirty.guards[0];
-    const terminal = dirty.mission.objectives[0];
-    Object.assign(dirty.player, { x: terminal.x, y: terminal.y, ammo: 0, suppressed: false, autoLockEnabled: true });
-    updateMission(dirty, terminal.holdTime);
-    expect(dirty.walls.some(wall => wall.opensAfter)).toBe(false);
+    Object.assign(dirty.player, { ammo: 0, suppressed: false, autoLockEnabled: true });
+    const gated = dirty.doors.find(door => door.opensAfter);
+    gated.locked = false;
+    expect(dirty.doors.some(door => door.opensAfter && door.locked)).toBe(true);
     manager.replay();
     expect(manager.world).not.toBe(dirty);
-    expect(manager.world).toEqual(createScenario(viewport, { level: third, suppressed: false, autoLockEnabled: true }));
-    expect(manager.world.walls.some(wall => wall.opensAfter)).toBe(true);
-    expect(manager.world.guards[0].waypoints[0].wait).toBeGreaterThan(0);
+    expect(manager.world).toEqual(createScenario(viewport, { level: foundry, suppressed: false, autoLockEnabled: true }));
+    expect(manager.world.doors.some(door => door.opensAfter && door.locked)).toBe(true);
+    expect(manager.world.guards[0].waypoints).toEqual(foundry.guards[0].waypoints);
     expect(manager.load(first.id)).toBe(true);
     expect(manager.world).toEqual(createScenario(viewport, { level: first, suppressed: false, autoLockEnabled: true }));
   });

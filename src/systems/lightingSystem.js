@@ -32,6 +32,8 @@ export function updateConcealment(world, walls = solidObstacles(world)) {
   const inShadow = point => world.lights !== undefined && !litBy(point, world.lights, walls);
   world.player.isInShadow = inShadow(world.player);
   for (const body of world.bodies ?? []) body.isInShadow = inShadow(body);
+  for (const hostage of world.hostages ?? []) hostage.isInShadow = inShadow(hostage);
+  if (world.vip) world.vip.isInShadow = inShadow(world.vip);
 }
 
 export function guardDetectionRange(guard, player) {

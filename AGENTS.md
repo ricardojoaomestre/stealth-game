@@ -1,6 +1,6 @@
 # Stealth Shooter — agent entry
 
-Top-down stealth game in plain JavaScript. The simulation is 2D; the main view is Three.js with a Canvas 2D fallback. Native ES modules run in the browser; Vite is optional. Field Training and Missions 01–06 share the same simulation and renderer.
+Top-down stealth game in plain JavaScript. The simulation is 2D; the main view is Three.js with a Canvas 2D fallback. Native ES modules run in the browser; Vite is optional. Field Training and Missions 01–10 share the same simulation and renderer.
 
 ## Stack and commands
 
@@ -32,7 +32,7 @@ No `lint`, `typecheck`, or E2E scripts. No CI config in the repo. `TODO: confirm
 
 | Path | Responsibility |
 | --- | --- |
-| `index.html`, `styles.css` | Game shell, HUD IDs, touch layout, portrait pause overlay |
+| `index.html`, `styles.css`, `manifest.webmanifest` | Game shell, HUD IDs, splash lobby/loading, favicon and web-app icons, touch layout, portrait pause overlay |
 | `src/main.js` | Loop, action dispatch, render, audio wiring |
 | `src/render/` | Three.js scene, procedural materials, cached shadows, local glows, ground projection, tactical overlays |
 | `src/config.js` | Gameplay constants (`LOOP`, `MOVEMENT`, `AIM`, `WEAPON`, …) |

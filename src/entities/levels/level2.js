@@ -1,90 +1,68 @@
+import {
+  crate, horizontalDoor, horizontalWall, patrol, perimeter, verticalDoor, verticalWall,
+} from './layout.js';
+
+const bounds = { x: 100, y: 100, w: 1300, h: 860 };
+const lobby = 450;
+const records = 1000;
+const lobbyGate = [400, 520];
+const recordsGate = [400, 520];
+const northOffice = [640, 760];
+const southOffice = [640, 760];
+
 export default {
   id: 'surveillance-wing',
-  codeName: '02 // SURVEILLANCE WING',
-  briefing: 'Time the camera sweeps through the surveillance wing and extract with its patrol records.',
-  parTime: 65,
-  bounds: { x: 100, y: 100, w: 1000, h: 640 },
-  playerSpawn: { x: 180, y: 285, angle: 0 },
-  startingAmmo: { mag: 4, reserve: 0, coins: 3 },
+  codeName: '02 // SURVEILLANCE OFFICES',
+  briefing: 'Time the camera or disable it at the panel, recover the intel, and extract.',
+  parTime: 90,
+  theme: 'office',
+  corpseAwareness: false,
+  bounds,
+  playerSpawn: { x: 176, y: 460, angle: 0 },
+  startingAmmo: { mag: 5, reserve: 2, coins: 3 },
   walls: [
-    { x: 76, y: 76, w: 1048, h: 24 },
-    { x: 76, y: 740, w: 1048, h: 24 },
-    { x: 76, y: 100, w: 24, h: 640 },
-    { x: 1100, y: 100, w: 24, h: 640 },
-    { x: 400, y: 100, w: 24, h: 136 },
-    { x: 400, y: 348, w: 24, h: 194 },
-    { x: 400, y: 650, w: 24, h: 90 },
-    { x: 760, y: 100, w: 24, h: 74 },
-    { x: 760, y: 284, w: 24, h: 306 },
-    { x: 760, y: 686, w: 24, h: 54 },
-    { x: 100, y: 400, w: 125, h: 24 },
-    { x: 332, y: 400, w: 68, h: 24 },
-    { x: 424, y: 400, w: 96, h: 24 },
-    { x: 628, y: 400, w: 132, h: 24 },
-    { x: 784, y: 400, w: 170, h: 24 },
-    { x: 1054, y: 400, w: 46, h: 24 },
-    // Recess the records from the longer surveillance sweep; enter from the east.
-    { x: 784, y: 160, w: 262, h: 14 },
-    { x: 220, y: 530, w: 105, h: 32 },
-    { x: 522, y: 224, w: 112, h: 28 },
-    { x: 922, y: 285, w: 88, h: 30 },
-    { x: 520, y: 545, w: 90, h: 32 },
-    { x: 929, y: 551, w: 85, h: 32 },
+    ...perimeter(bounds),
+    ...verticalWall(lobby, 100, 960, [lobbyGate]),
+    ...verticalWall(records, 100, 960, [recordsGate]),
+    ...horizontalWall(360, 474, 1000, [northOffice]),
+    ...horizontalWall(640, 474, 1000, [southOffice]),
+    crate(248, 280, 48, 44),
+    crate(300, 700, 50, 46),
+    crate(820, 200, 52, 44),
+    crate(900, 210, 48, 44),
+    crate(560, 760, 50, 46),
+    crate(860, 760, 48, 44),
+    crate(1248, 430, 50, 46),
   ],
   doors: [
-    { id: 'wing-entry', x: 400, y: 236, w: 24, h: 112, hinge: 'top' },
-    { id: 'patrol-aisle', x: 520, y: 400, w: 108, h: 24, hinge: 'left' },
-    { id: 'east-crossing', x: 760, y: 174, w: 24, h: 110, hinge: 'top' },
+    verticalDoor('lobby-gate', lobby, lobbyGate),
+    verticalDoor('records-gate', records, recordsGate),
+    horizontalDoor('north-office', 360, northOffice),
+    horizontalDoor('south-office', 640, southOffice),
   ],
   lights: [
-    { id: 'entry-lamp', x: 350, y: 303, radius: 115, isOn: true, shootable: true, switchId: 'entry-switch' },
-    { id: 'north-west-lamp', x: 521, y: 328, radius: 130, isOn: true, shootable: true, switchId: 'north-switch' },
-    { id: 'north-east-lamp', x: 680, y: 333, radius: 125, isOn: true, shootable: true, switchId: 'north-switch' },
-    { id: 'south-lamp', x: 588, y: 653, radius: 142, isOn: true, shootable: true, switchId: 'south-switch' },
-    { id: 'records-lamp', x: 996, y: 222, radius: 154, isOn: true, shootable: true, switchId: 'records-switch' },
+    { id: 'lobby-lamp', x: 280, y: 460, radius: 140, isOn: true, shootable: true, switchId: 'lobby-switch' },
+    { id: 'hall-lamp', x: 760, y: 512, radius: 148, isOn: true, shootable: true, switchId: 'hall-switch' },
+    { id: 'office-lamp', x: 700, y: 230, radius: 128, isOn: true, shootable: true, switchId: 'office-switch' },
+    { id: 'records-lamp', x: 1220, y: 340, radius: 150, isOn: true, shootable: true, switchId: 'records-switch' },
   ],
   lightSwitches: [
-    { id: 'entry-switch', x: 392, y: 218, targetLightIds: ['entry-lamp'] },
-    { id: 'north-switch', x: 516, y: 392, targetLightIds: ['north-west-lamp', 'north-east-lamp'] },
-    { id: 'south-switch', x: 620, y: 568, targetLightIds: ['south-lamp'] },
-    { id: 'records-switch', x: 1092, y: 233, targetLightIds: ['records-lamp'] },
+    { id: 'lobby-switch', x: 112, y: 460, targetLightIds: ['lobby-lamp'] },
+    { id: 'hall-switch', x: 520, y: 548, targetLightIds: ['hall-lamp'] },
+    { id: 'office-switch', x: 486, y: 220, targetLightIds: ['office-lamp'] },
+    { id: 'records-switch', x: 1388, y: 220, targetLightIds: ['records-lamp'] },
   ],
   guards: [
-    {
-      x: 485, y: 338, visionRange: 350, visionHalfAngle: 0.46,
-      waypoints: [
-        { x: 485, y: 338, wait: 0.6 }, { x: 700, y: 338, wait: 0.8 },
-        { x: 700, y: 168, wait: 0.55 }, { x: 485, y: 168, wait: 0.9 },
-      ],
-    },
-    {
-      x: 470, y: 660, visionRange: 345, visionHalfAngle: 0.46,
-      waypoints: [
-        { x: 470, y: 660, wait: 0.6 }, { x: 688, y: 660, wait: 1.05 },
-        { x: 688, y: 478, wait: 0.65 }, { x: 574, y: 478, wait: 0.5 },
-        { x: 574, y: 338, wait: 0.8 }, { x: 574, y: 478, wait: 0.5 },
-        { x: 470, y: 478, wait: 0.8 },
-      ],
-    },
-    {
-      x: 1034, y: 352, visionRange: 355, visionHalfAngle: 0.47,
-      waypoints: [
-        { x: 1034, y: 352, wait: 0.7 }, { x: 891, y: 352, wait: 0.9 },
-        { x: 891, y: 230, wait: 0.6 }, { x: 700, y: 230, wait: 0.4 },
-        { x: 891, y: 230, wait: 0.6 }, { x: 891, y: 216, wait: 0.4 },
-        { x: 1034, y: 216, wait: 0.8 },
-      ],
-    },
+    patrol(350, [[620, 850, 0.7], [900, 850, 0.9], [900, 900, 0.8], [620, 900, 0.7]], { visionHalfAngle: 0.46 }),
+    patrol(360, [[1188, 560, 0.8], [1290, 560, 0.7], [1290, 800, 0.9], [1188, 800, 0.7]], { visionHalfAngle: 0.47 }),
   ],
   cameras: [
-    { x: 750, y: 295, minAngle: 2.15, maxAngle: 4.14, phase: 0.35 },
-    { x: 1070, y: 390, minAngle: -2.57, maxAngle: -0.57, phase: 0.6 },
+    { id: 'office-cam', x: 760, y: 396, minAngle: 0.42, maxAngle: 2.72, phase: 0.18 },
   ],
   alarmPanels: [
-    { x: 429, y: 367, wallSide: 'east' },
-    { x: 755, y: 516, wallSide: 'west' },
-    { x: 1095, y: 327, wallSide: 'west' },
+    { id: 'office-panel', x: 560, y: 348, wallSide: 'north', linkedCameraId: 'office-cam' },
+    { x: 1029, y: 300, wallSide: 'east' },
   ],
-  objectives: [{ id: 'patrol-records', type: 'INTEL', x: 1004, y: 130, label: 'Patrol Records', holdTime: 1.5 }],
-  extraction: { x: 185, y: 180, radius: 42 },
+  objectives: [{ id: 'patrol-log', type: 'INTEL', x: 1288, y: 188, label: 'Patrol Log', holdTime: 1.5 }],
+  extraction: { x: 176, y: 204, radius: 42 },
 };

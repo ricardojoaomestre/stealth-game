@@ -7,7 +7,7 @@ import { createSecurity } from '../systems/securitySystem.js';
 import { makeWorld } from '../test/fixtures.js';
 import { createHud } from './hud.js';
 
-function bindHud(audio) {
+function bindHud(audio, progression = { next() {}, replay() {} }) {
   const elements = new Map();
   const root = Object.assign(new EventTarget(), {
     querySelector(selector) {
@@ -21,8 +21,18 @@ function bindHud(audio) {
           getAttribute: name => attrs.get(name),
           setAttribute: (name, value) => attrs.set(name, value),
           showModal() { this.open = true; },
-          replaceChildren() {},
-          ownerDocument: { createElement: () => ({}) },
+          replaceChildren(...nodes) { this.children = nodes; },
+          ownerDocument: {
+            createElement: () => {
+              const attrs = new Map();
+              return {
+                disabled: false, dataset: {}, children: [], className: '',
+                setAttribute: (name, value) => attrs.set(name, value),
+                getAttribute: name => attrs.get(name),
+                append(...nodes) { this.children.push(...nodes); },
+              };
+            },
+          },
           getBoundingClientRect: () => ({ left: 20, right: 80, top: 10, bottom: 60 }),
           setPointerCapture: id => captured.add(id),
           hasPointerCapture: id => captured.has(id),
@@ -35,7 +45,7 @@ function bindHud(audio) {
   const enqueue = vi.fn();
   const setPeekHeld = vi.fn();
   const hud = createHud(root, { audio });
-  hud.bind(enqueue, { next() {}, replay() {} }, setPeekHeld);
+  hud.bind(enqueue, progression, setPeekHeld);
   function buttonEvent(button, type, { timeStamp, ...fields } = {}) {
     const event = Object.assign(new Event(type, { cancelable: true, bubbles: true }), fields);
     if (timeStamp !== undefined) Object.defineProperty(event, 'timeStamp', { value: timeStamp });
@@ -211,6 +221,7 @@ describe('HUD state', () => {
     hud.update(world, {}, levels);
     expect(el('mission-status').textContent).toBe('LOCKED (YELLOW KEY)');
     expect(el('btn-interact')).toMatchObject({ textContent: 'LOCKED', disabled: false });
+    expect(el('key-interact-secondary').hidden).toBe(true);
     buttonEvent('interact', 'click', { detail: 0 });
     expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
     expect(el('card-yellow').hidden).toBe(true);
@@ -312,6 +323,50 @@ describe('HUD state', () => {
     expect(el('summary-takedowns').textContent).toBe('1');
     expect(el('btn-next-mission').disabled).toBe(nextDisabled);
   });
+
+  it('shows short scenario status lines on the mission badge when they apply', () => {
+    const { root, hud } = bindHud();
+    const el = id => root.querySelector(`#${id}`);
+    const world = makeWorld({
+      mission: createMission([{ id: 'intel', type: 'INTEL', label: 'Collect intel', x: 80, y: 0 }], { x: 500, y: 0 }),
+    });
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('Collect intel');
+
+    world.player.armed = false;
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('Collect intel');
+
+    world.player.armed = true;
+    world.metalDetectors = [{ id: 'gate', x: -8, y: -12, w: 16, h: 24 }];
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('Drop weapon');
+
+    world.metalDetectors = [];
+    world.vip = { id: 'vip', x: 40, y: 0, state: 'flee', radius: 16 };
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('VIP fleeing');
+
+    world.vip = { id: 'vip', x: 40, y: 0, state: 'idle', radius: 16 };
+    world.mission.phase = 'EXTRACT';
+    world.hostages = [{ id: 'h1', x: 10, y: 0, following: true, freed: true, radius: 14 }];
+    hud.update(world, {}, levels);
+    expect(el('mission-status').textContent).toBe('Escort to extraction');
+  });
+
+  it('keeps rendering HUD status when new scenario fields are absent', () => {
+    const { root, hud } = bindHud();
+    const world = makeWorld({
+      mission: createMission([{ id: 'intel', type: 'INTEL', label: 'Collect intel', x: 80, y: 0 }], { x: 500, y: 0 }),
+    });
+    delete world.hostages;
+    delete world.vip;
+    delete world.metalDetectors;
+    delete world.droppedWeapon;
+    delete world.player.armed;
+    expect(() => hud.update(world, {}, levels)).not.toThrow();
+    expect(root.querySelector('#mission-status').textContent).toBe('Collect intel');
+  });
 });
 
 describe('touch action dock', () => {
@@ -381,5 +436,74 @@ describe('touch action dock', () => {
     expect(enqueue).toHaveBeenCalledExactlyOnceWith('interact');
     buttonEvent('interact', 'click', { detail: 0 });
     expect(enqueue).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('pause and level select', () => {
+  function key(root, code) {
+    const event = new Event('keydown', { cancelable: true });
+    Object.defineProperty(event, 'code', { value: code });
+    root.dispatchEvent(event);
+    return event;
+  }
+
+  it('pauses with Escape or the pause button and can resume or exit to the lobby', () => {
+    const lobby = vi.fn();
+    const { root, hud } = bindHud(undefined, { next() {}, replay() {}, lobby });
+    hud.showPlay();
+    expect(hud.pauseOpen).toBe(false);
+    key(root, 'Escape');
+    expect(hud.pauseOpen).toBe(true);
+    expect(hud.overlayOpen).toBe(true);
+    expect(root.querySelector('#pause-menu').hidden).toBe(false);
+    key(root, 'Escape');
+    expect(hud.pauseOpen).toBe(false);
+    root.querySelector('#btn-pause').dispatchEvent(new Event('click'));
+    expect(hud.pauseOpen).toBe(true);
+    root.querySelector('#btn-pause-resume').dispatchEvent(new Event('click'));
+    expect(hud.pauseOpen).toBe(false);
+    root.querySelector('#btn-pause').dispatchEvent(new Event('click'));
+    root.querySelector('#btn-exit-lobby').dispatchEvent(new Event('click'));
+    expect(lobby).toHaveBeenCalledOnce();
+    expect(hud.pauseOpen).toBe(false);
+  });
+
+  it('opens Load Game as a level list with Field Training, locks, and selectable titles', () => {
+    const select = vi.fn();
+    const { root, hud } = bindHud(undefined, { next() {}, replay() {}, select });
+    const levels = {
+      hasSave: true,
+      sandbox: false,
+      current: { id: 'field-training' },
+      options: () => [
+        { id: 'field-training', codeName: '00 // FIELD TRAINING (TUTORIAL)', unlocked: true, completed: false },
+        { id: 'perimeter-breach', codeName: '01 // LOADING DOCK', unlocked: true, completed: true },
+        { id: 'surveillance-wing', codeName: '02 // SURVEILLANCE OFFICES', unlocked: false, completed: false },
+      ],
+    };
+    hud.showLobby(levels);
+    const load = root.querySelector('#btn-load-game');
+    expect(load.disabled).toBe(false);
+    load.dispatchEvent(new Event('click'));
+    expect(root.querySelector('#lobby-home').hidden).toBe(true);
+    expect(root.querySelector('#lobby-picker').hidden).toBe(false);
+    const tiles = root.querySelector('#lobby-level-grid').children;
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0].disabled).toBe(false);
+    expect(tiles[0].children.map(child => child.textContent)).toEqual(['00', 'FIELD TRAINING (TUTORIAL)']);
+    expect(tiles[1].children.map(child => child.textContent)).toEqual(['01', 'LOADING DOCK']);
+    expect(tiles[2].disabled).toBe(true);
+    expect(tiles[2].children[0].textContent).toBe('02');
+    expect(tiles[2].children[1].className).toBe('lobby-lock');
+    tiles[0].closest = () => tiles[0];
+    const unlocked = new Event('click');
+    Object.defineProperty(unlocked, 'target', { value: tiles[0] });
+    root.querySelector('#lobby-level-grid').dispatchEvent(unlocked);
+    expect(select).toHaveBeenCalledExactlyOnceWith('field-training');
+    tiles[2].closest = () => tiles[2];
+    const locked = new Event('click');
+    Object.defineProperty(locked, 'target', { value: tiles[2] });
+    root.querySelector('#lobby-level-grid').dispatchEvent(locked);
+    expect(select).toHaveBeenCalledTimes(1);
   });
 });

@@ -151,6 +151,21 @@ function discoverBody(world, guard, bodies, walls, halfArc) {
   addSuspicion(world, guard, body, 'body', GUARD.bodySuspicion);
 }
 
+function noticeHostage(world, guard, walls, halfArc, dt) {
+  for (const hostage of world.hostages ?? []) {
+    if (!hostage.freed || !hostage.following) continue;
+    const range = hostage.isInShadow ? GUARD.shadowBodyVisionRange : GUARD.bodyVisionRange;
+    if (!visionSample(guard, hostage, walls, range, halfArc)) continue;
+    if (guard.state === 'ALERT') {
+      setGuardTarget(guard, hostage, 'hostage');
+      rememberPlayerPosition(world, hostage);
+    } else {
+      addSuspicion(world, guard, hostage, 'hostage', dt / GUARD.closeDetectionTime);
+    }
+    return;
+  }
+}
+
 function face(guard, point, dt) {
   if (guard.x !== point.x || guard.y !== point.y) {
     guard.angle = lerpAngle(guard.angle, Math.atan2(point.y - guard.y, point.x - guard.x), damp(GUARD.trackingTurn, dt));
@@ -329,9 +344,10 @@ export function updateGuards(world, dt) {
       }
       rate *= guardSuspicionScale(player);
       addSuspicion(world, guard, player, 'player', dt * rate);
-    } else if (guard.state === 'PATROL') {
+    } else if (guard.state === 'PATROL' && world.corpseAwareness !== false) {
       discoverBody(world, guard, bodies, walls, guardVisionHalfArc(world, guard));
     }
+    if (!guard.seesPlayer) noticeHostage(world, guard, walls, guardVisionHalfArc(world, guard), dt);
     if (guard.seesPlayer && guard.state === 'ALERT') {
       setGuardTarget(guard, player, 'player');
       rememberPlayerPosition(world, player);

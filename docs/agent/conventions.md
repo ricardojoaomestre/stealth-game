@@ -6,7 +6,7 @@ Plain ES modules, no TypeScript, no linter config. Match nearby files.
 
 - Modules: `camelCase.js` (`playerSystem.js`, `levelManager.js`)
 - Tests: colocated `*.test.js` next to the module, plus `src/core/*.test.js` and `src/ui/hud.test.js`
-- Level files: `tutorial.js`, `level1.js` … `level6.js`; default-export one object
+- Level files: `tutorial.js`, `level1.js` … `level10.js`; default-export one object
 - Constants: exported `SCREAMING` groups in `src/config.js` (`GUARD`, `DOOR`, `SOUND`)
 - Runtime state: mutable objects (`world`, `player`, `guard`)
 - Guard states: `'PATROL' | 'SUSPICIOUS' | 'ALERT'`
@@ -73,7 +73,7 @@ Inject randomness in tests: `fireShot(world, angle, random = Math.random)`.
 - Keep `id` stable
 - Add the object to `LEVELS` in campaign order
 - Author `doors` as opening-sized rects with `id` and `hinge: 'left' | 'top'`. The physical leaf uses `DOOR.thickness` and is centered in that opening. Player opens swing away from the player; guards keep the default hinge direction
-- `layout.js`: `perimeter`, `verticalWall`, `verticalDoor`, `waypoint`, `patrol`; wall thickness 24
+- `layout.js`: `perimeter`, `verticalWall`, `verticalDoor`, `horizontalWall`, `horizontalDoor`, `crate`, `waypoint`, `patrol`; wall thickness 24
 - Guard optional fields used in data: `visionRange`, `visionHalfAngle`, `carriesKey`, `takedownAllowed`
 - Author `lights` and `lightSwitches` on every current campaign map. See `README.md` “Add a mission”.
 - See `README.md` “Add a mission” for objective/`opensAfter` rules

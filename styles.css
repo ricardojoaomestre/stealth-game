@@ -105,32 +105,165 @@ body {
   html:not(.in-lobby) #mission-intro { animation-play-state: paused; }
 }
 
+#loading-screen,
+#lobby {
+  background-color: #07090d;
+  background-image:
+    linear-gradient(180deg, rgba(7, 9, 13, 0.02) 0%, rgba(7, 9, 13, 0.08) 58%, rgba(7, 9, 13, 0.62) 84%, rgba(7, 9, 13, 0.9) 100%),
+    url("assets/splash.jpeg");
+  background-repeat: no-repeat;
+  background-position: center, center;
+  background-size: cover, min(100vw, 100dvh) min(100vw, 100dvh);
+}
+
+#loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: end center;
+  padding: max(24px, var(--bottom)) max(24px, var(--right)) max(18px, var(--bottom)) max(24px, var(--left));
+  text-align: center;
+}
+#loading-screen[hidden] { display: none !important; }
+.loading-label {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid #3f4b5c;
+  border-radius: 999px;
+  background: #10141cf2;
+  color: #e4e4e7;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
 #lobby {
   position: fixed;
   inset: 0;
   z-index: 18;
   display: grid;
-  place-content: center;
+  place-content: end center;
   justify-items: center;
   gap: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: max(24px, var(--top)) max(24px, var(--right)) max(24px, var(--bottom)) max(24px, var(--left));
-  background: radial-gradient(ellipse at 50% 18%, #212533, #101116 72%);
   text-align: center;
 }
 #lobby[hidden] { display: none !important; }
+#lobby > .summary-label:first-child,
+#lobby > #lobby-title,
+#lobby > #lobby-briefing {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 #lobby-title {
   margin: 0;
   color: #bae6fd;
   font-size: clamp(28px, 7vw, 52px);
   line-height: 1.05;
+  text-shadow: 0 2px 16px #07090d;
 }
-#lobby-briefing { margin: 0 0 8px; max-width: 28rem; color: #d4d4d8; }
-.lobby-actions {
+#lobby-briefing { margin: 0 0 8px; max-width: 28rem; color: #d4d4d8; text-shadow: 0 1px 10px #07090d; }
+#lobby-picker > .summary-label,
+#lobby-picker-title { text-shadow: 0 1px 10px #07090d; }
+
+@media (orientation: portrait) {
+  #loading-screen,
+  #lobby {
+    background-position: center top, center top;
+    background-size: cover, 100vw 100vw;
+  }
+  #lobby {
+    place-content: start center;
+    padding-top: calc(min(100vw, 100dvh) + 18px);
+  }
+}
+.lobby-actions, #lobby-picker {
   display: grid;
   gap: 10px;
-  width: min(100%, 320px);
+  width: min(320px, calc(100vw - 48px));
 }
-.lobby-actions .pill { min-height: 52px; font-size: 16px; }
+#lobby-picker {
+  width: min(560px, calc(100vw - 48px));
+  justify-items: stretch;
+  padding: 12px;
+  border: 1px solid #3f4b5c;
+  border-radius: 18px;
+  background: #10141cf2;
+}
+#lobby-picker[hidden], .lobby-actions[hidden] { display: none !important; }
+#lobby-picker-title {
+  margin: 0;
+  color: #bae6fd;
+  font-size: clamp(22px, 5vw, 32px);
+  line-height: 1.1;
+}
+.lobby-level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 10px;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.lobby-level {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 92px;
+  padding: 10px 8px;
+  border: 1px solid #52525b;
+  border-radius: 16px;
+  background: #18181b;
+  color: inherit;
+  font: inherit;
+}
+.lobby-level:not(:disabled):hover,
+.lobby-level:not(:disabled):focus-visible { border-color: #7dd3fc; }
+.lobby-level:disabled { opacity: 0.55; cursor: default; }
+.lobby-level-number {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #bae6fd;
+}
+.lobby-level-title {
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  color: #e4e4e7;
+}
+.lobby-lock {
+  position: relative;
+  width: 18px;
+  height: 14px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: #a1a1aa;
+}
+.lobby-lock::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: -8px;
+  width: 12px;
+  height: 10px;
+  border: 2px solid #a1a1aa;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.lobby-actions .pill, #lobby-picker .pill { min-height: 52px; font-size: 16px; }
 #btn-load-game:disabled { opacity: 0.4; }
 .game-check {
   display: flex;
@@ -187,7 +320,10 @@ body {
 .in-lobby #scene-3d { visibility: hidden; }
 .settings-open .hud,
 .settings-open .actions,
-.settings-open .tactical-strip { pointer-events: none; }
+.settings-open .tactical-strip,
+.pause-open .hud,
+.pause-open .actions,
+.pause-open .tactical-strip { pointer-events: none; }
 
 #btn-skip-training {
   grid-area: skip;
@@ -210,8 +346,8 @@ body {
 
 .hud {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "status objective skip menu";
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "status objective skip pause menu";
   align-items: center;
   gap: 6px;
   pointer-events: none;
@@ -236,6 +372,13 @@ body {
 }
 
 .actions { display: none; }
+#btn-pause {
+  grid-area: pause;
+  justify-self: end;
+  min-width: 44px;
+  padding-inline: 10px;
+}
+.pause-icon { display: block; width: 16px; height: 16px; fill: currentColor; }
 #menu-toggle { grid-area: menu; justify-self: end; min-width: 44px; font-size: 19px; }
 #mission-status { grid-area: objective; justify-self: center; margin: 0; white-space: normal; text-align: center; }
 
@@ -430,6 +573,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   #mission-intro { animation: none; }
 }
 
+#pause-menu,
 #controls-drawer {
   position: fixed;
   inset: 0;
@@ -452,6 +596,8 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   background: radial-gradient(ellipse at 50% 18%, #212533, #101116 72%);
   text-align: center;
 }
+#pause-menu { z-index: 19; }
+#pause-menu[hidden],
 #controls-drawer[hidden] { display: none !important; }
 .menu-panel {
   display: grid;
@@ -463,6 +609,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 }
 .menu-panel > .summary-label,
 .menu-panel > h1 { justify-self: center; text-align: center; }
+#pause-menu h1,
 #controls-drawer h1 {
   margin: 0;
   color: #bae6fd;
@@ -608,6 +755,6 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   .status { gap: 3px; }
   .badge { padding-inline: 4px; }
   .actions .pill { padding-inline: 8px; }
-  #menu-toggle { padding-inline: 8px; }
+  #menu-toggle, #btn-pause { padding-inline: 8px; }
   .hud-count { font-size: 16px; }
 }

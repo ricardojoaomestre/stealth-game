@@ -6,6 +6,7 @@ import { guardObstacles, solidObstacles } from './doorSystem.js';
 import { alertGuard, noteDetection, rememberPlayerPosition, setGuardTarget } from './guardAwareness.js';
 import { guardRoute } from './guardNavigation.js';
 import { trackPlayerSight } from './juiceSystem.js';
+import { updateConcealment } from './lightingSystem.js';
 
 export const ALARM_LEVEL = { QUIET: 0, LOCAL: 1, FACILITY: 2 };
 const { camera: cameraConfig, panel: panelConfig } = SECURITY;
@@ -66,16 +67,15 @@ function dispatch(world, guard, point, cause) {
   alertGuard(world, guard, point, 'dispatch', { redirect: true, cause });
 }
 
-function pulseCamera(world, camera) {
-  const { security, player } = world;
-  rememberPlayerPosition(world, player);
-  noteDetection(world, 'camera');
+function pulseCamera(world, camera, lead = world.player, cause = 'camera') {
+  rememberPlayerPosition(world, lead);
+  noteDetection(world, cause);
   showRipple(world, camera.x, camera.y, cameraConfig.pulseRadius, 'cameraAlert');
   for (const guard of world.guards) {
     if (distance(camera, guard) > cameraConfig.pulseRadius) continue;
-    dispatch(world, guard, player, 'camera');
+    dispatch(world, guard, lead, cause);
   }
-  activateFacilityAlarm(world, player, 'camera');
+  activateFacilityAlarm(world, lead, cause);
   // Record targets after the facility dispatch so a later camera loss can still
   // hand off the last sighting without clobbering a newer guard lead.
   camera.dispatchTargets = new WeakMap();
@@ -90,8 +90,11 @@ function updateCamera(world, camera, dt) {
     return;
   }
   advanceSweep(camera, dt);
-  const seesPlayer = visionSample(camera, world.player, solidObstacles(world), camera.range, cameraConfig.halfArc);
-  if (!seesPlayer) {
+  const walls = solidObstacles(world);
+  const seesPlayer = visionSample(camera, world.player, walls, camera.range, cameraConfig.halfArc);
+  const lead = seesPlayer ? { point: world.player, cause: 'camera', player: true } :
+    cameraThreat(world, camera, walls);
+  if (!lead) {
     const lost = trackPlayerSight(world, camera, false, camera.suspicion > 0 ? camera.latched : null);
     if (lost && camera.dispatchTargets) {
       // Only hand off to guards still following this camera's dispatch, not a newer lead.
@@ -115,12 +118,33 @@ function updateCamera(world, camera, dt) {
     camera.suspicion = 1;
     if (!camera.latched) {
       camera.latched = true;
-      pulseCamera(world, camera);
+      pulseCamera(world, camera, lead.point, lead.cause);
     } else {
-      rememberPlayerPosition(world, world.player);
+      rememberPlayerPosition(world, lead.point);
     }
   }
-  trackPlayerSight(world, camera, true, camera.latched);
+  if (lead.player) trackPlayerSight(world, camera, true, camera.latched);
+}
+
+function bodyVisionRange(camera, body) {
+  return body.isInShadow ? Math.min(camera.range, GUARD.shadowBodyVisionRange) : camera.range;
+}
+
+function cameraThreat(world, camera, walls) {
+  if (world.corpseAwareness !== false) {
+    for (const body of world.bodies ?? []) {
+      if (visionSample(camera, body, walls, bodyVisionRange(camera, body), cameraConfig.halfArc)) {
+        return { point: body, cause: 'body', player: false };
+      }
+    }
+  }
+  for (const hostage of world.hostages ?? []) {
+    if (!hostage.freed || !hostage.following) continue;
+    if (visionSample(camera, hostage, walls, bodyVisionRange(camera, hostage), cameraConfig.halfArc)) {
+      return { point: hostage, cause: 'camera', player: false };
+    }
+  }
+  return null;
 }
 
 function powerDown(camera) {
@@ -197,6 +221,11 @@ export function triggerFacilityAlarm(world, guard) {
   activateFacilityAlarm(world, securityLead(world, guard), 'alarm');
 }
 
+export function raiseFacilityAlarm(world, point, cause = 'alarm') {
+  if (!world.security) return;
+  activateFacilityAlarm(world, point, cause);
+}
+
 function securityLead(world, guard) {
   return world.security.lastKnownPosition ?? guard.target;
 }
@@ -255,6 +284,7 @@ export function updateSecurity(world, dt) {
       }
     }
   }
+  updateConcealment(world);
   for (const camera of security.cameras) updateCamera(world, camera, dt);
 }
 

@@ -1,0 +1,97 @@
+import { crate, horizontalDoor, horizontalWall, patrol, perimeter, verticalDoor, verticalWall } from './layout.js';
+
+const bounds = { x: 100, y: 100, w: 2000, h: 1160 };
+const officeEntry = [220, 348], foundryOffice = [1080, 1208], hackGate = [1688, 1816];
+const baySplit = [188, 316], recordsSplit = [188, 316], castingSplit = [188, 316];
+const foundryGate = [760, 888], extractGate = [980, 1108];
+
+export default {
+  id: 'harbor-foundry',
+  codeName: '10 // HARBOR FOUNDRY',
+  briefing: 'Take the Yellow keycard, hack the casting terminal, drop your weapon at the extract gate, and leave unarmed.',
+  parTime: 200,
+  theme: 'foundry',
+  corpseAwareness: true,
+  requireUnarmedExtract: true,
+  bounds,
+  playerSpawn: { x: 180, y: 1080, angle: 0 },
+  startingAmmo: { mag: 5, reserve: 2, coins: 2 },
+  walls: [
+    ...perimeter(bounds),
+    ...horizontalWall(400, 100, 2100, [officeEntry, foundryOffice, hackGate]),
+    ...verticalWall(520, 100, 400, [baySplit]),
+    ...verticalWall(980, 100, 400, [recordsSplit]),
+    ...verticalWall(1500, 100, 400, [castingSplit]),
+    ...verticalWall(980, 424, 1260, [foundryGate]),
+    ...verticalWall(1860, 424, 1260, [extractGate]),
+    crate(340, 620, 52, 44),
+    crate(620, 780, 48, 50),
+    crate(480, 980, 56, 42),
+    crate(760, 560, 44, 58),
+    crate(1180, 640, 54, 46),
+    crate(1420, 860, 50, 48),
+    crate(1600, 560, 46, 52),
+    crate(1680, 1080, 58, 44),
+  ],
+  doors: [
+    horizontalDoor('office-entry', 400, officeEntry),
+    horizontalDoor('foundry-office', 400, foundryOffice),
+    horizontalDoor('hack-room', 400, hackGate, { locked: true, keyColor: 'YELLOW' }),
+    verticalDoor('shipping-bay', 520, baySplit),
+    verticalDoor('records-office', 980, recordsSplit),
+    verticalDoor('casting-office', 1500, castingSplit, { locked: true, keyColor: 'YELLOW' }),
+    verticalDoor('foundry-floor', 980, foundryGate),
+  ],
+  metalDetectors: [
+    { id: 'extract-gate', x: 1848, y: 968, w: 48, h: 152 },
+  ],
+  lights: [
+    { id: 'spawn-lamp', x: 260, y: 1040, radius: 150, isOn: true, shootable: true, switchId: 'spawn-switch' },
+    { id: 'warehouse-lamp', x: 520, y: 720, radius: 168, isOn: true, shootable: true, switchId: 'warehouse-switch' },
+    { id: 'bay-lamp', x: 300, y: 240, radius: 132, isOn: true, shootable: true, switchId: 'bay-switch' },
+    { id: 'records-lamp', x: 760, y: 240, radius: 134, isOn: true, shootable: true, switchId: 'records-switch' },
+    { id: 'casting-lamp', x: 1240, y: 240, radius: 136, isOn: true, shootable: true, switchId: 'casting-switch' },
+    { id: 'hack-lamp', x: 1780, y: 240, radius: 140, isOn: true, shootable: true, switchId: 'hack-switch' },
+    { id: 'foundry-lamp', x: 1320, y: 760, radius: 170, isOn: true, shootable: true, switchId: 'foundry-switch' },
+    { id: 'south-foundry-lamp', x: 1400, y: 1080, radius: 158, isOn: true, shootable: true, switchId: 'south-foundry-switch' },
+    { id: 'extract-lamp', x: 1980, y: 1160, radius: 136, isOn: true, shootable: true, switchId: 'extract-switch' },
+  ],
+  lightSwitches: [
+    { id: 'spawn-switch', x: 168, y: 980, targetLightIds: ['spawn-lamp'] },
+    { id: 'warehouse-switch', x: 168, y: 680, targetLightIds: ['warehouse-lamp'] },
+    { id: 'bay-switch', x: 168, y: 180, targetLightIds: ['bay-lamp'] },
+    { id: 'records-switch', x: 560, y: 148, targetLightIds: ['records-lamp'] },
+    { id: 'casting-switch', x: 1020, y: 148, targetLightIds: ['casting-lamp'] },
+    { id: 'hack-switch', x: 1540, y: 148, targetLightIds: ['hack-lamp'] },
+    { id: 'foundry-switch', x: 1024, y: 700, targetLightIds: ['foundry-lamp'] },
+    { id: 'south-foundry-switch', x: 1024, y: 1080, targetLightIds: ['south-foundry-lamp'] },
+    { id: 'extract-switch', x: 1904, y: 1140, targetLightIds: ['extract-lamp'] },
+  ],
+  keycards: [{ x: 500, y: 700, color: 'YELLOW' }],
+  guards: [
+    patrol(350, [[300, 700], [700, 700], [700, 980], [300, 980]]),
+    patrol(360, [[300, 240], [440, 240], [440, 330], [260, 330]]),
+    patrol(365, [[760, 230], [880, 230], [880, 330], [700, 330]]),
+    patrol(370, [[1240, 230], [1400, 230], [1400, 330], [1180, 330]]),
+    patrol(375, [[1240, 720], [1520, 720], [1520, 800], [1240, 800]]),
+    patrol(380, [[1280, 700], [1540, 700], [1540, 980], [1280, 980]]),
+    patrol(385, [[1980, 700], [1980, 900], [1980, 700]]),
+  ],
+  cameras: [
+    { x: 964, y: 620, minAngle: 2.4, maxAngle: 3.9, phase: 0.2 },
+    { x: 1024, y: 980, minAngle: -0.6, maxAngle: 0.6, phase: 0.45 },
+    { x: 1516, y: 500, minAngle: 0.2, maxAngle: 1.45, phase: 0.3 },
+    { x: 2088, y: 1040, minAngle: 2.55, maxAngle: 3.9, phase: 0.15 },
+  ],
+  alarmPanels: [
+    { x: 116, y: 520, wallSide: 'east' },
+    { x: 1012, y: 640, wallSide: 'east' },
+    { x: 1852, y: 860, wallSide: 'west' },
+    { x: 2092, y: 700, wallSide: 'west' },
+  ],
+  objectives: [
+    { id: 'foundry-clearance', type: 'KEYCARD', keyColor: 'YELLOW', x: 500, y: 700, label: 'Foundry keycard' },
+    { id: 'casting-terminal', type: 'HACK', x: 1780, y: 220, label: 'Hack the foundry', holdTime: 2.4, requires: ['foundry-clearance'] },
+  ],
+  extraction: { x: 1988, y: 1168, radius: 42 },
+};

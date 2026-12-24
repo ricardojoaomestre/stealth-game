@@ -10,7 +10,7 @@ import { updateGuards } from './guardAI.js';
 import { flipLightSwitch } from './lightingSystem.js';
 import { createMission, missionEnded, startObjectiveInteraction, stealthRating, tacticalBreakdown, updateMission } from './missionSystem.js';
 import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
-import { createSecurity, facilityAlarmActive, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
+import { createSecurity, facilityAlarmActive, sabotageCandidate, startSabotage, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
 
 const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
 const extraction = { x: 0, y: 0, radius: 40 };
@@ -23,40 +23,31 @@ describe('mission progression', () => {
   // Delays are fixed-step waits that let the live patrols and cameras pass.
   it.each([
     {
-      level: perimeter, hold: 240,
-      outbound: [[158, 182], [329, 182], [362, 323], [473, 327], [474, 391], [474, 145], [704, 145, 1080]],
-      inbound: [[474, 145], [474, 391], [362, 323, 180], [329, 182], [164, 168]],
+      level: perimeter, hold: 200,
+      outbound: [[176, 180], [560, 180], [560, 340], [660, 340], [900, 180], [1155, 215]],
+      inbound: [[900, 180], [660, 340], [560, 340], [560, 180], [176, 180], [176, 204]],
     },
     {
-      level: surveillance, hold: 900,
+      level: surveillance, hold: 200,
       outbound: [
-        [275, 285], [275, 468], [360, 488], [360, 621], [473, 621], [680, 618, 660],
-        [818, 639], [1047, 621], [1035, 537, 1140], [1027, 441, 2580], [1020, 380, 60],
-        [1080, 342, 480], [1080, 234], [1080, 132], [1040, 132],
+        [176, 200], [300, 200], [420, 460], [560, 460], [700, 460], [700, 420], [700, 220],
+        [560, 220], [560, 330, 0, null, false, true],
+        [700, 220, 900], [700, 420], [700, 460], [1040, 460], [1180, 200], [1260, 210],
       ],
       inbound: [
-        [1080, 132, 2700], [1080, 234, 60], [1080, 342], [1020, 380], [1027, 441], [1035, 537],
-        [1047, 621], [818, 639, 120], [680, 618, 1440], [473, 621], [360, 621], [360, 488],
-        [275, 468], [275, 285], [185, 285], [185, 180],
+        [1180, 200], [1040, 460], [700, 460], [420, 460], [176, 300], [176, 204],
       ],
     },
     {
-      level: commandVault, hold: 245, pauseAfterClosing: true,
+      level: commandVault, hold: 200,
       outbound: [
-        // Close the command entry panel to clear the route north to the terminal.
-        [540, 326, 360], [513, 418], [513, 145, 90], [792, 145, 1200], [513, 145, 720],
-        [513, 414, 2790], [465, 340], [333, 358], [333, 504], [369, 504, 0, [455, 668]],
-        [369, 632, 60], [182, 632], [182, 795], [428, 795], [439, 689], [542, 689], [667, 688],
-        // Black out the aisle and use the south wall as cover inside the vault.
-        [667, 586, 0, null, true], [875, 625], [950, 625, 360], [950, 744],
-        [950, 802], [1239, 802], [1239, 722],
+        [176, 560, 600], [300, 600], [300, 700], [250, 820],
+        [300, 760], [480, 760], [600, 760], [600, 400], [700, 180], [1000, 148, 0, null, false, true],
+        [900, 180], [1080, 490], [1200, 490], [1300, 220], [1360, 220],
       ],
       inbound: [
-        [1239, 802], [950, 802],
-        // Lure the aisle guard north, then cross the opening diagonally into shadow.
-        [945, 679, 180, [872, 523]], [947, 615, 20], [667, 688, 320], [542, 689], [439, 689],
-        [428, 795], [182, 795], [182, 632], [369, 632], [369, 504, 0, [459, 581]],
-        [333, 504], [333, 358], [168, 327], [160, 165],
+        [1300, 180, 900], [1160, 490], [900, 400], [900, 180], [700, 180],
+        [560, 360], [480, 360], [300, 200], [176, 196],
       ],
     },
   ])('supports a full GHOST run in $level.id with live patrols', ({ level, hold, outbound, inbound, pauseAfterClosing }) => {
@@ -76,7 +67,7 @@ describe('mission progression', () => {
     };
     const wait = frames => { for (let i = 0; i < frames; i++) tick(); };
     const walk = points => {
-      for (const [x, y, delay = 0, bait, switchLight] of points) {
+      for (const [x, y, delay = 0, bait, switchLight, disableCam] of points) {
         wait(delay);
         let reached = false;
         const operated = new Set();
@@ -103,6 +94,10 @@ describe('mission progression', () => {
         const { player } = world;
         expect(reached, `reached (${x}, ${y}) from (${player.x.toFixed(1)}, ${player.y.toFixed(1)}) at ${world.mission.elapsed.toFixed(2)}s`).toBe(true);
         if (switchLight) expect(flipLightSwitch(world)).toBe(true);
+        if (disableCam) {
+          const panel = sabotageCandidate(world);
+          expect(startSabotage(world, panel)).toBe(true);
+        }
         if (bait) {
           expect(throwCoin(world, { kind: 'pointer', x: bait[0], y: bait[1] }, { x: 0, y: 0, zoom: 1 })).toBe(true);
         }
@@ -210,23 +205,25 @@ describe('mission progression', () => {
     expect(mission.phase).toBe('EXTRACT');
   });
 
-  it('requires the terminal hack to open the physical vault door and activate the drive', () => {
+  it('keeps the records file locked until the yellow card opens the vault', () => {
     const world = createScenario({ width: 390, height: 844 }, { level: commandVault });
-    const { mission, player, walls } = world;
-    const [terminal, drive] = mission.objectives;
-    const doorPassable = () => isCirclePathClear(860, 586, 955, 586, player.radius, walls);
-    expect(doorPassable()).toBe(false);
-    Object.assign(player, { x: drive.x, y: drive.y });
-    updateMission(world, drive.holdTime);
-    expect(drive.progress).toBe(0);
-    Object.assign(player, { x: terminal.x, y: terminal.y });
-    updateMission(world, terminal.holdTime - STEP);
-    expect(doorPassable()).toBe(false);
+    const { mission, player } = world;
+    const [card, file] = mission.objectives;
+    const vault = world.doors.find(door => door.id === 'records-vault');
+    expect(vault.locked).toBe(true);
+    Object.assign(player, { x: file.x, y: file.y });
+    updateMission(world, file.holdTime);
+    expect(file.progress).toBe(0);
+    expect(file.completed).toBe(false);
+    Object.assign(player, { x: card.x, y: card.y });
+    world.player.keycards.add('YELLOW');
     updateMission(world, STEP);
-    expect(doorPassable()).toBe(true);
-    expect(mission.phase).toBe('OBJECTIVES');
-    Object.assign(player, { x: drive.x, y: drive.y });
-    updateMission(world, drive.holdTime);
+    expect(card.completed).toBe(true);
+    vault.locked = false;
+    vault.isOpen = true;
+    vault.swing = 1;
+    Object.assign(player, { x: file.x, y: file.y });
+    updateMission(world, file.holdTime);
     expect(mission.phase).toBe('EXTRACT');
   });
 

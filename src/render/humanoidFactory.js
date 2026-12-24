@@ -11,7 +11,10 @@ const accentTemplate = new MeshStandardMaterial({ color: 0x192331, roughness: 0.
 const colors = {
   player: { suit: 0x1e293b, armor: 0x26374a, trim: 0x465b70, accent: 0x6ceaff },
   guard: { suit: 0x334155, armor: 0x475569, trim: 0x8897ab, accent: 0xffbd57 },
+  hostage: { suit: 0x8a7360, armor: 0xb7a48d, trim: 0xd8c7b0, accent: 0xffd7b0 },
+  vip: { suit: 0x1a2230, armor: 0x2a3548, trim: 0xd4af37, accent: 0xffe08a },
 };
+const civilianRoles = new Set(['hostage', 'vip']);
 const guardAccents = { PATROL: 0xffbd57, SUSPICIOUS: 0xffe36b, ALERT: 0xff5066 };
 const materials = new Map();
 
@@ -42,12 +45,13 @@ function part(parent, name, material, x, y, z, w, h, d, geometry = box, shadow =
 // +x forward frame: at heading zero the visor points +x and the right arm sits at +z.
 export function createHumanoidMesh({ role = 'player', palette = {}, hasSuppressor = role === 'player' } = {}) {
   const guard = role === 'guard';
-  const { suit, armor, trim, accent } = { ...colors[guard ? 'guard' : 'player'], ...palette };
+  const civilian = civilianRoles.has(role);
+  const { suit, armor, trim, accent } = { ...(colors[role] ?? colors.player), ...palette };
   const fabric = matte(suit), vest = matte(armor), edge = matte(trim);
   const trousers = matte(0x181c26), boot = matte(0x252c39), metal = matte(0x586579);
   const signal = accentTemplate.clone();
   signal.emissive.set(accent);
-  signal.emissiveIntensity = guard ? 1.7 : 2.4;
+  signal.emissiveIntensity = guard ? 1.7 : civilian ? 1.35 : 2.4;
 
   const root = new Group();
   root.name = `${role} humanoid`;
@@ -85,7 +89,7 @@ export function createHumanoidMesh({ role = 'player', palette = {}, hasSuppresso
   part(headPivot, 'neck', trousers, 0, 0.022, 0, 0.114, 0.074, 0.118, bevel);
   const helmet = part(headPivot, 'helmet', vest, 0, 0.151, 0, 0.257, 0.232, 0.238, bevel);
   part(headPivot, 'visor rim', boot, 0, 0.165, 0.112, 0.251, 0.090, 0.054, bevel);
-  part(headPivot, 'visor slit', guard ? signal : edge, 0, 0.17, 0.14, 0.214, 0.041, 0.019, bevel, false);
+  part(headPivot, 'visor slit', guard || role === 'vip' ? signal : edge, 0, 0.17, 0.14, 0.214, 0.041, 0.019, bevel, false);
   part(headPivot, 'visor brow', edge, 0, 0.215, 0.108, 0.223, 0.028, 0.070, bevel, false);
 
   function arm(side, name) {
@@ -109,13 +113,14 @@ export function createHumanoidMesh({ role = 'player', palette = {}, hasSuppresso
   const muzzle = joint(weaponGroup, 'muzzle');
 
   root.setSuppressor = attached => {
-    suppressor.visible = attached;
+    suppressor.visible = attached && !civilian;
     muzzle.position.set(0, 0.104, attached ? 0.302 : 0.158);
   };
   root.setSuppressor(hasSuppressor);
+  if (civilian) weaponGroup.visible = false;
   root.dispose = () => signal.dispose(); // All other GPU resources are shared across levels.
   return Object.assign(root, {
-    role, hipsPivot, fallPivot, torsoPivot, headPivot, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot,
+    role, civilian, hipsPivot, fallPivot, torsoPivot, headPivot, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot,
     weaponGroup, weaponAim, muzzle, signal, accent, chest, helmet, fabric, vest,
     stridePhase: 0, breathingPhase: 0, recoilOffset: 0,
   });
@@ -178,11 +183,13 @@ export function updateHumanoidAnimation(rig, state, dt) {
   rig.leftArmPivot.rotation.z = ease(rig.leftArmPivot.rotation.z, fallen ? 0.60 : 0.065 * (1 - ready));
   rig.weaponAim.rotation.y = -(rig.torsoPivot.rotation.y + rig.rightArmPivot.rotation.y) * ready;
   rig.weaponGroup.position.z = -rig.recoilOffset;
-  rig.weaponGroup.visible = !takedown;
+  rig.weaponGroup.visible = !takedown && !rig.civilian;
 
   rig.chest.material = isHit ? hitMaterial : rig.fabric;
   rig.helmet.material = isHit ? hitMaterial : rig.vest;
   rig.signal.emissive.set(fallen ? rig.accent : isStunned ? 0xc084fc : guardAccents[aiState] ?? rig.accent);
+  const litAccent = rig.role === 'guard' ? 1.7 : rig.civilian ? 1.55 : isInShadow ? 0.18 : 2.8;
   rig.signal.emissiveIntensity = ease(rig.signal.emissiveIntensity,
-    fallen ? (isInShadow ? 0.06 : 0.23) : rig.role === 'guard' ? 1.7 : isInShadow ? 0.18 : 2.8);
+    fallen ? (isInShadow ? 0.06 : 0.23) : litAccent);
+  if (rig.civilian) rig.weaponGroup.visible = false;
 }

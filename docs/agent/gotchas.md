@@ -12,9 +12,9 @@
 ## Persistence
 
 - Progress key: `stealth.missionProgress.v1`. Only `{ [levelId]: { completed: true, bestRating } }` records with `completed === true` are loaded.
-- Reach key: `stealth.campaignReach.v1`. **Load Game** opens this furthest reached level. Older saves derive reach from completed missions.
+- Reach key: `stealth.campaignReach.v1`. **Load Game** lists every level, including Field Training. Unlocked levels are selectable; later locked missions show a lock. Older saves derive reach from completed missions.
 - Mute key: `stealth.sfxMuted` (`'true'` / `'false'`).
-- New save (empty progress) opens the lobby. **New Game** starts Field Training unless skipped. Saves that already have progress can load the furthest reached level.
+- New save (empty progress) opens the lobby. **New Game** starts Field Training unless skipped. Saves that already have progress can open Load Game and pick an unlocked level.
 - Mission 01 stays selectable even if training is unfinished (`index <= 1`).
 - `recordCompletion` ignores `COMPROMISED` and does not downgrade a better stored rating.
 - Sandbox Unlock All is session-only.
@@ -33,6 +33,8 @@
 - `fireShot` uses `Math.random` unless a test injects `random`.
 - `createLighting(undefined)` leaves `world.lights` undefined, which `updateConcealment` treats as fully lit. `lights: []` hides the player everywhere.
 - Current `LEVELS` all author lights. `campaign.test.js` asserts on/shootable lights, switches, and per-attempt reset.
+- Missions 01–03 set `corpseAwareness: false`. Later missions leave the default on, so guards and cameras investigate bodies and a following hostage.
+- `DROP GUN` appears only near a metal detector or on a `requireUnarmedExtract` mission. An armed player who enters a detector starts the facility alarm.
 - Shadow scales each guard’s configured range by `125/360` and visual suspicion by `0.4`. Body discovery is 240 px lit / 75 px hidden (`GUARD.bodyVisionRange` / `GUARD.shadowBodyVisionRange`).
 - `F`, `X`, and the interaction pill use the highest-priority action. `C` is inert unless a second target is available. Locked or blocked doors are sorted after usable actions.
 - Hitstop skips the rest of the tick, including draining new actions on the next frozen steps. Queued input waits.
@@ -45,7 +47,8 @@
 - INTERACT uses `bindInteract` with a 250 ms debounce and `touchstart` `preventDefault`.
 - LOCKED stays available for buzz feedback; the sim still refuses to open.
 - FIRE stays enabled at 0 ammo while cooldown is 0. While dragging, FIRE and PEEK stay enabled so those actions can drop the body.
-- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-interact`, `#presence-status`, `#alert-vignette`, `#alarm-countdown`, `#game`, lobby buttons, and summary nodes. HUD tests must mock those selectors.
+- `createHud` requires every ID it queries, including `#btn-sfx`, `#btn-interact`, `#btn-pause`, `#pause-menu`, `#presence-status`, `#alert-vignette`, `#alarm-countdown`, `#game`, lobby buttons, lobby picker nodes, and summary nodes. HUD tests must mock those selectors.
+- Pause and Settings both freeze the sim through `hud.overlayOpen`.
 - Portrait pause sets `canvas.inert` and `.hud-area.inert` and calls `input.reset()`. The lobby itself may stay in portrait.
 - `?debug=true` shows FPS and the debug mission picker. Player Settings never lists levels.
 
@@ -68,6 +71,8 @@
 ## Build and demo
 
 - `vite.config.js` builds both `index.html` and `demo/index.html`. `base: './'` keeps asset URLs relative.
+- Favicon and installed-app icons come from `assets/icon.jpeg`, with PNG sizes in `assets/favicon-32.png`, `assets/apple-touch-icon.png`, `assets/icon-192.png`, and `assets/icon-512.png`. `manifest.webmanifest` must stay linked from `index.html`. The production build copies that manifest to `dist/manifest.webmanifest` so its relative icon and start URLs still resolve.
+- `#loading-screen` stays up if `src/main.js` fails before it hides the overlay.
 - `dist/` and `node_modules/` are gitignored. Do not commit them.
 - `demo/` is a legacy single-file prototype, not the campaign game. `TODO: confirm` whether it should stay in the MPA build.
 - Deploy note in README: publish `dist/` to a static host that serves `index.html` for directory URLs. No host config is in the repo. `TODO: confirm` the production URL.

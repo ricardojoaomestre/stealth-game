@@ -43,13 +43,13 @@ Forbidden:
 
 ## Runtime world
 
-`createScenario(viewport, { level })` copies authored data into a mutable `world`: `player`, `bounds`, `walls`, `doors`, `lights`, `lightSwitches`, `keycards`, `targets`, `mission`, `tutorial`, `security`, `guards`, `bodies`, `bullets`, `coins`, `ripples`, `juice`, `camera`, `aimTarget`, `cqcCandidate`, `peekCandidate`. It then runs `updateConcealment`. `main.js` sets `world.audio`.
+`createScenario(viewport, { level })` copies authored data into a mutable `world`: `player`, `bounds`, `walls`, `doors`, `lights`, `lightSwitches`, `keycards`, `targets`, `mission`, `tutorial`, `security`, `guards`, `bodies`, `bullets`, `coins`, `ripples`, `juice`, `camera`, `aimTarget`, `cqcCandidate`, `peekCandidate`, plus optional `theme`, `corpseAwareness`, `hostages`, `vip`, `metalDetectors`, and `requireUnarmedExtract`. It then runs `updateConcealment`. `main.js` sets `world.audio`.
 
 `createLevelManager` owns `current` level, `world`, unlocks, and progress. `showLevel()` in `main.js` rebinds `world` after load/replay/advance.
 
 ## Frame loop
 
-Fixed step `LOOP.step = 1/120`. Frame `dt` is clamped to `LOOP.maxFrame` (0.05). Lobby, settings, portrait pause, hidden tab, and first frame zero the accumulator.
+Fixed step `LOOP.step = 1/120`. Frame `dt` is clamped to `LOOP.maxFrame` (0.05). Lobby, pause, settings, portrait pause, hidden tab, and first frame zero the accumulator.
 
 ```
 rAF frame
@@ -64,7 +64,7 @@ rAF frame
 
 1. Advance visual feedback. During hitstop, update camera shake and leave gameplay and queued input untouched.
 2. Drain `input` actions (`reset` reloads the level and returns). If the mission has ended, skip gameplay.
-3. `updatePlayer` → `updateLightSparks` → `updateBullets` → `updateKnockbacks` → `updateDistractions` → `updateSecurity` → `updateGuards` → `updateDoors` → `updateRipples` → `updateCqcCandidate`. A takedown or bullet impact that starts hitstop ends this step before later systems run.
+3. `updatePlayer` → `updateEscort` → `updateLightSparks` → `updateBullets` → `updateKnockbacks` → `updateDistractions` → `updateSecurity` → `updateGuards` → `updateVip` → `updateDoors` → `updateCheckpoint` → `updateRipples` → `updateCqcCandidate`. A takedown or bullet impact that starts hitstop ends this step before later systems run.
 4. `updateCamera` (peek uses `solidObstacles`)
 5. `updateTutorial` then `updateMission` then `updateConcealment`
 6. On mission end: `levels.recordCompletion()`, refresh selector, `input.reset()`
@@ -75,11 +75,12 @@ Keep this order. Later systems read state written earlier in the same step (door
 
 ### Boot
 
-1. `createGameAudio()`, `createHud(document, { audio })`, `createInput(canvas, …)`
-2. `createLevelManager(viewport)` loads progress. The lobby is shown first; a new save starts Field Training, and **Load Game** opens the furthest reached level
-3. Starting a level on a coarse pointer waits for landscape, then `showLevel(false)` assigns `world.audio` and resets input/audio
-4. `hud.bind(input.enqueue, progression, input.setPeekHeld, input.setRunHeld)`
-5. `requestAnimationFrame(frame)`
+1. `#loading-screen` shows `assets/splash.jpeg` until the splash decodes and the 3D renderer boot settles, or 2.5s elapses
+2. `createGameAudio()`, `createHud(document, { audio })`, `createInput(canvas, …)`
+3. `createLevelManager(viewport)` loads progress. The lobby is shown first, with the same splash background; a new save starts Field Training, and **Load Game** lists Field Training plus every mission
+4. Starting a level on a coarse pointer waits for landscape, then `showLevel(false)` assigns `world.audio` and resets input/audio
+5. `hud.bind(input.enqueue, progression, input.setPeekHeld, input.setRunHeld)`
+6. `requestAnimationFrame(frame)`
 
 ### Input → action
 
@@ -108,7 +109,7 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 ### Mission complete
 
-1. Available objectives complete by hold-in-ring (`INTEL`/`SABOTAGE`), player-opened `DOOR`, or collected `KEYCARD`
+1. Available objectives complete by hold-in-ring (`INTEL`/`SABOTAGE`), player-opened `DOOR`, collected `KEYCARD`, freed `RESCUE` hostage, or killed `ELIMINATE` VIP. Extraction also waits for a freed hostage and, when required, an unarmed player.
 2. `opensAfter` walls are spliced; matching doors unlock
 3. All objectives done → `EXTRACT`; player inside extraction (and tutorial `extractionReady`) → `COMPLETE`
 4. `recordCompletion` writes best rating only on `COMPLETE`
@@ -118,6 +119,8 @@ The last-known-position ghost records the last visible pose from guard or camera
 
 - New save starts from the lobby. **New Game** loads `LEVELS[0]` (`field-training`) unless Field Training is skipped
 - Furthest reached level is stored in `stealth.campaignReach.v1`
+- **Load Game** shows every level, including Field Training. Unlocked levels show number and title; locked levels show number and a lock
+- Pause (**Esc** or the HUD pause button) offers Resume and Exit to lobby. Leaving a mission this way does not record a failure
 - Index `<= 1` is always selectable (training and Mission 01)
 - Later missions unlock when the previous `id` is completed, or the mission itself is completed
 - Sandbox unlock is session-only and does not write progress

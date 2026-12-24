@@ -250,8 +250,12 @@ export function createRenderer3D(canvas, { mobile }) {
     lastFrame = options.now;
     placeOnGround(playerLighting, world.player);
     fill.intensity = world.player.isInShadow ? 0.23 : 0.65;
-    const visibleGuards = world.guards.filter(options.contains);
-    const cutaway = [world.player, ...visibleGuards];
+    const visibleGuards = (world.guards ?? []).filter(options.contains);
+    const visibleCivilians = [
+      ...(world.hostages ?? []).filter(options.contains),
+      world.vip && world.vip.state !== 'dead' && options.contains(world.vip) ? world.vip : null,
+    ].filter(Boolean);
+    const cutaway = [world.player, ...visibleGuards, ...visibleCivilians];
     const stageChanged = stage.update(world, options, rig.camera, cutaway, width < 950);
     actors.sync(world, options, visibleGuards, dt);
     // Keep the batched stage shadow map cached between updates, but refresh it

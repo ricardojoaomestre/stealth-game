@@ -192,11 +192,11 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   const box = new BoxGeometry();
   const floorGeometry = new PlaneGeometry();
   const floorMaterial = mask.shade(new MeshStandardMaterial({
-    ...textures.floor, roughness: 1, metalness: 0.06, bumpScale: 0.028,
+    ...textures.floor, color: 0xffffff, roughness: 1, metalness: 0.06, bumpScale: 0.028,
     emissiveMap: textures.floor.map, emissive: 0xaab4cc, emissiveIntensity: 0.24,
   }));
   const wallMaterial = mask.shade(new MeshStandardMaterial({
-    ...textures.wall, roughness: 1, metalness: 0.16, bumpScale: 0.022,
+    ...textures.wall, color: 0xffffff, roughness: 1, metalness: 0.16, bumpScale: 0.022,
     emissiveMap: textures.wall.map, emissive: 0xb9c0d0, emissiveIntensity: 0.42,
   }), 'walls');
   const doorMaterial = mask.shade(new MeshStandardMaterial({
@@ -229,7 +229,8 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   root.add(floor);
-  const foundation = new Mesh(floorGeometry, new MeshBasicMaterial({ color: 0x10121d }));
+  const foundationMaterial = new MeshBasicMaterial({ color: 0x10121d });
+  const foundation = new Mesh(floorGeometry, foundationMaterial);
   foundation.rotation.x = floor.rotation.x;
   root.add(foundation);
   const lightPools = createLightPools3D(root, mask.shade(new MeshBasicMaterial({
@@ -261,6 +262,26 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
   let mobileRef;
   let worldRef, wallRefs = [], wallBatch, wallEntries = new Map();
   let doorMeshes = [], controlMeshes = [], drawnColliders = [];
+  // Retint the shared floor/wall materials. Collision footprints stay on the authored rects.
+  const themeLooks = {
+    facility: { floor: 0xffffff, wall: 0xffffff, floorEmit: 0xaab4cc, wallEmit: 0xb9c0d0, foundation: 0x10121d },
+    warehouse: { floor: 0xf0e2cc, wall: 0xe0d0b4, floorEmit: 0xc4b090, wallEmit: 0xc8b89a, foundation: 0x16120e },
+    office: { floor: 0xdce6f2, wall: 0xd0dcea, floorEmit: 0xa8bdd4, wallEmit: 0xb4c6d8, foundation: 0x10141c },
+    dock: { floor: 0xd4e0de, wall: 0xc8d4d2, floorEmit: 0x9bb8b4, wallEmit: 0xa8c0bc, foundation: 0x0e1414 },
+    detention: { floor: 0xb8bcc4, wall: 0xa8acb4, floorEmit: 0x7a8090, wallEmit: 0x848898, foundation: 0x08090e },
+    embassy: { floor: 0xf2e4d0, wall: 0xe8d4bc, floorEmit: 0xd0b898, wallEmit: 0xd4c0a4, foundation: 0x16120f },
+    checkpoint: { floor: 0xdde0c8, wall: 0xd0d4bc, floorEmit: 0xb4b89a, wallEmit: 0xb8bc9e, foundation: 0x12140e },
+    foundry: { floor: 0xe0c8b4, wall: 0xd0b4a0, floorEmit: 0xc09078, wallEmit: 0xc49880, foundation: 0x140e0c },
+  };
+
+  function applyTheme(theme) {
+    const look = themeLooks[theme] ?? themeLooks.facility;
+    floorMaterial.color.set(look.floor);
+    wallMaterial.color.set(look.wall);
+    floorMaterial.emissive.set(look.floorEmit);
+    wallMaterial.emissive.set(look.wallEmit);
+    foundationMaterial.color.set(look.foundation);
+  }
 
   function frameShadow({ x, y, w, h }) {
     const radius = Math.hypot(w, h) * UNIT / 2 + 3;
@@ -377,7 +398,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
 
   function buildControls(world) {
     for (const { node } of controlMeshes) root.remove(node);
-    controlMeshes = [...world.security.panels, ...world.lightSwitches].map(control => {
+    controlMeshes = [...(world.security?.panels ?? []), ...(world.lightSwitches ?? [])].map(control => {
       const type = control.targetLightIds ? 'light' : control.linkedCameraId ? 'camera' : 'alarm';
       const node = new Group();
       const mount = wallMount(control, world.walls);
@@ -404,6 +425,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
     const levelChanged = world !== worldRef;
     if (levelChanged) {
       worldRef = world;
+      applyTheme(world.theme ?? 'facility');
       const { x, y, w, h } = world.bounds;
       placeOnGround(floor, { x: x + w / 2, y: y + h / 2 });
       floor.scale.set(w * UNIT, h * UNIT, 1);
@@ -483,7 +505,7 @@ export function createStage3D(document, scene, { showColliders, glowMap }) {
           !control.sabotaged && facilityAlarmActive(world) ? doorStatus.RED : inactivePanel;
       } else {
         const active = !control.sabotaged &&
-          world.security.cameras.some(camera => camera.id === control.linkedCameraId && !camera.disabled);
+          (world.security?.cameras ?? []).some(camera => camera.id === control.linkedCameraId && !camera.disabled);
         indicator.material = active ? activePanel.camera : inactivePanel;
       }
       const glow = panelGlows.get(indicator.material);

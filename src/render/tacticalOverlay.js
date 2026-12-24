@@ -186,6 +186,25 @@ export function createTacticalOverlay(document, mobile) {
       for (const offset of [-4, 4]) ctx.fillRect(-26, offset, 18, 2);
       ctx.restore();
     }
+    for (const hostage of world.hostages ?? []) {
+      if (!hostage?.following || !contains(hostage)) continue;
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 2;
+      ring(ctx, hostage.x, hostage.y, (hostage.radius ?? 14) + 5);
+    }
+    const vip = world.vip;
+    if (vip && vip.state !== 'dead' && Number.isFinite(vip.x) && Number.isFinite(vip.y) && contains(vip)) {
+      ctx.strokeStyle = '#f5d76e';
+      ctx.lineWidth = 2.2;
+      const r = (vip.radius ?? 16) + 6;
+      ctx.beginPath();
+      ctx.moveTo(vip.x, vip.y - r);
+      ctx.lineTo(vip.x + r, vip.y);
+      ctx.lineTo(vip.x, vip.y + r);
+      ctx.lineTo(vip.x - r, vip.y);
+      ctx.closePath();
+      ctx.stroke();
+    }
     if (!reducedMotion) {
       ctx.fillStyle = '#b7c1ce';
       for (const pip of juice.dust) {
