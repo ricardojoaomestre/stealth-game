@@ -210,7 +210,7 @@ describe('graduated detection', () => {
     steps(world, STEP);
     expect(guard.target).toMatchObject({ x: 150, y: 0, kind: 'player' });
     world.player.y = -150;
-    for (let i = 0; i < 240 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
+    for (let i = 0; i < 360 && !guard.response?.scanTime; i++) updateGuards(world, STEP);
     expect(guard).toMatchObject({ x: 150, y: 0, state: 'ALERT', suspicion: 1, seesPlayer: false });
     // Keep the player out of the search sweep.
     world.player.x = -1000;
@@ -229,11 +229,31 @@ describe('graduated detection', () => {
     const pursuit = make();
     emitSound(suspicious, SOUND.coin, 0, SOUND.coin, 'coin');
     emitSound(pursuit, SOUND.coin, 0, SOUND.coin, 'loud');
+    steps(pursuit, GUARD.alertReactTime);
+    expect(pursuit.guards[0]).toMatchObject({ state: 'ALERT', pace: 0 });
+    expect(pursuit.guards[0].x).toBe(0);
     [patrol, suspicious, pursuit].forEach(world => steps(world, 0.7));
     const pace = world => world.guards[0].pace;
-    for (const [world, speed] of [[patrol, 52], [suspicious, 40], [pursuit, 105]]) {
+    for (const [world, speed] of [[patrol, GUARD.patrolSpeed], [suspicious, GUARD.suspiciousSpeed], [pursuit, GUARD.pursuitSpeed]]) {
       expect(pace(world)).toBeCloseTo(speed * (1 - Math.exp(-GUARD.paceDamping * 0.7)));
     }
+  });
+
+  it('turns toward the threat during the alert reaction before chasing', () => {
+    const guard = makeGuard({ angle: 0 });
+    const world = makeWorld({ player: makePlayer({ x: 0, y: 80 }), guards: [guard] });
+    emitSound(world, 0, 80, WEAPON.loud.sound, 'loud');
+    expect(guard.state).toBe('ALERT');
+    const start = guard.angle;
+    for (let i = 0; i < Math.round(GUARD.alertReactTime / STEP) - 1; i++) updateGuards(world, STEP);
+    expect(guard.x).toBe(0);
+    expect(guard.y).toBe(0);
+    expect(Math.abs(guard.angle - start)).toBeGreaterThan(0.2);
+    expect(guard.alertReact).toBeGreaterThan(0);
+    updateGuards(world, STEP);
+    expect(guard.alertReact).toBe(0);
+    updateGuards(world, STEP);
+    expect(Math.hypot(guard.x, guard.y)).toBeGreaterThan(0);
   });
 
   it.each([['SUSPICIOUS', GUARD.investigateDuration], ['ALERT', GUARD.searchDuration]])(

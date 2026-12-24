@@ -5,12 +5,12 @@ export const LOOP = { step: 1 / 120, maxFrame: 0.05 };
 
 export const MOVEMENT = {
   radius: 16,
-  acceleration: 1300,
-  friction: 15,
-  driveFriction: 7,
+  accelTime: 0.10,
+  decelTime: 0.075,
   silentWalkCap,
   defaultWalkSpeed: silentWalkCap,
-  maxRunSpeed: 175,
+  sprintScale: 1.4,
+  maxRunSpeed: silentWalkCap * 1.4,
   aimWalkScale: 0.9,
 };
 
@@ -42,13 +42,14 @@ export const WEAPON = {
   spread: 0.38,
   maxBloom: 0.35,
   bloomDecay: 0.65,
-  suppressed: { speed: 920, sound: 95, kick: 70, cooldown: 0.32, bloom: 0.10, trauma: 0.36 },
-  loud: { speed: 1180, sound: 520, kick: 185, cooldown: 0.25, bloom: 0.14, trauma: 0.70 },
+  suppressed: { speed: 920, sound: 95, kick: 70, cooldown: 0.32, bloom: 0.10, trauma: 0.18 },
+  loud: { speed: 1180, sound: 520, kick: 185, cooldown: 0.25, bloom: 0.14, trauma: 0.28 },
 };
 
 export const JUICE = {
   hitstopDuration: 0.05,
   hitFlashDuration: 0.06,
+  koStagger: 0.20,
   impactTrauma: 0.54,
   knockbackSpeed: 240,
   cqcKnockbackSpeed: 85,
@@ -56,6 +57,9 @@ export const JUICE = {
   slideStopSpeed: 5,
   recoilDistance: 5,
   recoilRecovery: 0.15,
+  shotKick: 5.5,
+  shotKickRecovery: 14,
+  tracerLength: 30,
   stretch: 0.08,
   muzzle: {
     suppressed: { duration: 0.035, extension: 7, length: 14, width: 4, color: '#a5f3fc' },
@@ -129,6 +133,7 @@ export const VIP = {
   radius: 16,
   hitRadius: 18,
   escapeReach: 28,
+  fleeSpeed: 105,
 };
 
 export const GUARD = {
@@ -145,7 +150,8 @@ export const GUARD = {
   sweepArc: 0.65,
   patrolSpeed: 52,
   suspiciousSpeed: 40,
-  pursuitSpeed: 105,
+  pursuitSpeed: 86,
+  alertReactTime: 0.48,
   cornerWaitMin: 2.5,
   cornerWaitMax: 3.5,
   paceDamping: 8,
@@ -216,6 +222,9 @@ export const SOUND = {
   rippleStart: 10,
   rippleEase: 8,
   rippleMinSpeed: 90,
+  pulseWidth: 1.2,
+  pulseDash: 11,
+  pulseGap: 8,
   // [gain at the edge of earshot, gain at the source]
   suspicion: {
     step: [0.45, 0.65],

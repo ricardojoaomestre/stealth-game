@@ -9,7 +9,7 @@ import { canOperateDoor, doorCandidate, doorFootprint, interactDoor, updateDoors
 import { updateGuards } from './guardAI.js';
 import { flipLightSwitch } from './lightingSystem.js';
 import { createMission, missionEnded, startObjectiveInteraction, stealthRating, tacticalBreakdown, updateMission } from './missionSystem.js';
-import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
+import { fireShot, tryTakedown, updateBullets, updateKoStaggers, updatePlayer } from './playerSystem.js';
 import { createSecurity, facilityAlarmActive, sabotageCandidate, startSabotage, triggerFacilityAlarm, updateSecurity } from './securitySystem.js';
 
 const intel = { id: 'intel', type: 'INTEL', label: 'Intel', holdTime: 1.5, x: 100, y: 0 };
@@ -342,9 +342,11 @@ describe('mission metrics', () => {
     expect(fireShot(world, 0, () => 0.5)).toBe('suppressed');
     expect(fireShot(world, 0, () => 0.5)).toBeUndefined();
     updateBullets(world, 0.2);
+    expect(guard.koTimer).toBeGreaterThan(0);
+    updateKoStaggers(world, 1);
     Object.assign(world.player, { ammo: 0, fireCooldown: 0 });
     expect(fireShot(world, 0)).toBe('dry');
-    expect(world.bodies).toMatchObject([{ x: 100, lethal: true }]);
+    expect(world.bodies).toMatchObject([{ lethal: true }]);
     expect(world.bodies[0].sourceGuard).toBe(guard);
     expect(world.guards).toHaveLength(0);
     expect(world.mission.metrics).toEqual({ detections: 0, kills: 1, shotsFired: 1, takedowns: 0, alarms: 0 });

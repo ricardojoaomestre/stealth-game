@@ -1,7 +1,8 @@
 import { GUARD } from '../config.js';
 import { clamp } from '../core/math.js';
 
-export const isGuardActive = (guard, player) => !(guard.stun > 0) && player.lunge?.guard !== guard;
+export const isGuardActive = (guard, player) =>
+  !(guard.stun > 0) && !(guard.koTimer > 0) && player.lunge?.guard !== guard;
 export const hasAlertSight = guard => guard.state === 'ALERT' && guard.seesPlayer;
 
 export function rememberPlayerPosition({ security }, { x, y }) {
@@ -25,6 +26,7 @@ export function alertGuard(world, guard, point, kind, { redirect = false, cause 
     guard.alarmChecked = false;
     guard.response = null;
     guard.pace = 0;
+    guard.alertReact = GUARD.alertReactTime;
   } else if (redirect) {
     guard.response = null;
   }

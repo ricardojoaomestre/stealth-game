@@ -7,7 +7,7 @@ import { makeGuard, makePlayer, makeWorld, STEP } from '../test/fixtures.js';
 import { emitSound } from './acoustics.js';
 import { updateGuards } from './guardAI.js';
 import { createMission, updateMission } from './missionSystem.js';
-import { fireShot, updateBullets } from './playerSystem.js';
+import { fireShot, updateBullets, updateKoStaggers } from './playerSystem.js';
 import {
   ALARM_LEVEL, createSecurity, guardVisionHalfArc, sabotageCandidate, startSabotage, updateSecurity,
 } from './securitySystem.js';
@@ -222,6 +222,7 @@ describe('facility alarm', () => {
       const { world, guard, security } = alarmWorld([panel], playerX);
       security.panels[0].sabotaged = !!panel.sabotaged;
       if (wall) world.walls = [wall];
+      run(world, GUARD.alertReactTime);
       tick(world);
       expect(guard.alarmRun).toBeNull();
       expect(guard.x).toBeGreaterThan(0);
@@ -235,8 +236,11 @@ describe('facility alarm', () => {
     Object.assign(world.player, { x: 100, y: guard.y, focus: lethal ? 1 : 0 });
     fireShot(world, Math.PI, () => 0.5);
     updateBullets(world, 0.1);
-    if (lethal) expect(world.guards).not.toContain(guard);
-    else expect(guard.stun).toBe(GUARD.grazeStun);
+    if (lethal) {
+      expect(guard.koTimer).toBeGreaterThan(0);
+      updateKoStaggers(world, 1);
+      expect(world.guards).not.toContain(guard);
+    } else expect(guard.stun).toBe(GUARD.grazeStun);
     run(world, 4);
     expect(security.level).toBe(ALARM_LEVEL.QUIET);
   });

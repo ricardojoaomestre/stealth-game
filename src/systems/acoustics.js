@@ -19,8 +19,10 @@ const COLORS = {
 };
 
 export function showRipple(world, x, y, maxRadius, kind) {
-  world.ripples.push({ x, y, maxRadius, radius: SOUND.rippleStart, color: COLORS[kind] });
+  world.ripples.push({ x, y, maxRadius, radius: SOUND.rippleStart, color: COLORS[kind], kind });
 }
+
+export const isSoundPulse = wave => wave?.kind === 'step';
 
 const ALARM_DISTURBANCE = new Set(['loud', 'step', 'shout', 'suppressed', 'door', 'shatter', 'glass']);
 

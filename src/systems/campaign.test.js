@@ -11,7 +11,7 @@ import { guardRoute } from './guardNavigation.js';
 import { updateConcealment } from './lightingSystem.js';
 import { updateMission } from './missionSystem.js';
 import { updateSecurity } from './securitySystem.js';
-import { dropWeapon, fireShot, updateBullets } from './playerSystem.js';
+import { dropWeapon, fireShot, updateBullets, updateKoStaggers } from './playerSystem.js';
 import { killVip } from './vipSystem.js';
 
 const viewport = { width: 844, height: 390 };
@@ -115,6 +115,7 @@ describe('escalating campaign', () => {
     place(world, { x: lieutenant.x + 55, y: lieutenant.y, focus: 1 });
     fireShot(world, Math.PI, () => 0.5);
     updateBullets(world, 0.1);
+    updateKoStaggers(world, 1);
     place(world, { x: lieutenant.x + 20, y: lieutenant.y });
     updateDoors(world, STEP);
     updateMission(world, STEP);

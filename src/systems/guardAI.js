@@ -29,7 +29,7 @@ export function visibleGuards(world, range = AIM.range) {
 
 const distracted = guard => guard.state === 'SUSPICIOUS' && guard.target?.kind === 'coin';
 export const canTakedown = guard => guard.takedownAllowed !== false && !guard.seesPlayer && !(guard.stun > 0) &&
-  (guard.state === 'PATROL' || distracted(guard));
+  !(guard.koTimer > 0) && (guard.state === 'PATROL' || distracted(guard));
 
 function peripheralSight(world, guard, player, walls, distance) {
   if (distance > GUARD.litPeripheralRange) return false;
@@ -357,6 +357,14 @@ export function updateGuards(world, dt) {
 
     const navigation = navigationFor(world, guard);
     const { x, y } = guard;
+    if (guard.alertReact > 0) {
+      guard.alertReact = Math.max(0, guard.alertReact - dt);
+      guard.pace = 0;
+      if (guard.target) face(guard, guard.seesPlayer ? player : guard.target, dt);
+      else if (guard.seesPlayer) face(guard, player, dt);
+      leaveFootstepEcho(world, guard, x, y);
+      continue;
+    }
     const closeContact = guard.seesPlayer && distance <= GUARD.alertProximityRange;
     if (closeContact) guard.alarmRun = null;
     if (guard.state === 'ALERT' && !closeContact && updateAlarmRun(world, guard, dt)) {

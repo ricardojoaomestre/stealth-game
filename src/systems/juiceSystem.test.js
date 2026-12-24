@@ -7,7 +7,7 @@ import { updateGuards } from './guardAI.js';
 import { setGuardTarget } from './guardAwareness.js';
 import { barrelRecoil, consumeHitstop, createJuice, updateJuice, updateKnockbacks } from './juiceSystem.js';
 import { createLevelManager } from './levelManager.js';
-import { fireShot, tryTakedown, updateBullets, updatePlayer } from './playerSystem.js';
+import { fireShot, tryTakedown, updateBullets, updateKoStaggers, updatePlayer } from './playerSystem.js';
 import { createSecurity, updateSecurity } from './securitySystem.js';
 
 const viewport = { width: 1200, height: 800 };
@@ -26,11 +26,11 @@ describe('combat feedback', () => {
     const world = makeWorld({ player, guards: [guard], walls: [wall], camera });
     fireShot(world, 0, straight);
     updateBullets(world, 0.2);
-    const [body] = world.bodies;
-    expect(world.guards).toHaveLength(0);
-    expect(body).toMatchObject({
-      x: 100, hitFlashTimer: 0.06, knockback: { vx: 240, vy: 0 }, lethal: true,
+    expect(world.guards).toHaveLength(1);
+    expect(guard).toMatchObject({
+      x: 100, hitFlashTimer: 0.06, knockback: { vx: 240, vy: 0 }, koTimer: JUICE.koStagger,
     });
+    expect(world.bodies ?? []).toHaveLength(0);
     expect(world.juice.hitstopTimer).toBe(0.05);
     const initialShake = cameraView(camera, false);
     for (let i = 0; i < 6; i++) {
@@ -42,12 +42,18 @@ describe('combat feedback', () => {
     expect(camera.time).toBeCloseTo(0.05);
     expect(cameraView(camera, false)).not.toEqual(initialShake);
     expect(cameraView(camera, true)).toEqual({ x: camera.x, y: camera.y, zoom: camera.zoom });
-    expect(body.x).toBe(100);
-    expect(body.hitFlashTimer).toBeCloseTo(0.01);
+    expect(guard.x).toBe(100);
+    expect(guard.hitFlashTimer).toBeCloseTo(0.01);
+    updateKoStaggers(world, JUICE.koStagger);
+    const [body] = world.bodies;
+    expect(world.guards).toHaveLength(0);
+    expect(body).toMatchObject({
+      x: 100, knockback: { vx: 240, vy: 0 }, lethal: true,
+    });
     for (let i = 0; i < 120; i++) updateKnockbacks(world, STEP);
     expect(body.x).toBeCloseTo(wall.x - BODY_DRAG.radius);
     expect(body.knockback).toBeNull();
-    updateJuice(world, 0.02);
+    updateJuice(world, JUICE.hitFlashDuration);
     expect(body.hitFlashTimer).toBe(0);
   });
 
@@ -194,6 +200,8 @@ describe('weapon and movement details', () => {
     const suppressed = world.juice.muzzle;
     expect(suppressed.color).toBe('#a5f3fc');
     expect(barrelRecoil(world.juice)).toBe(5);
+    expect(world.camera.kickX).toBeLessThan(0);
+    expect(world.camera.kickY).toBeCloseTo(0);
     const [casing] = world.juice.casings;
     const { x, y } = casing;
     updateJuice(world, STEP);

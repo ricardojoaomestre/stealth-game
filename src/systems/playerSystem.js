@@ -1,5 +1,5 @@
-import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LIGHTING, MOVEMENT, SECURITY, SOUND, WEAPON, WEAPON_CARRY } from '../config.js';
-import { addTrauma, screenToWorld } from '../core/camera.js';
+import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LIGHTING, LOOP, MOVEMENT, SECURITY, SOUND, WEAPON, WEAPON_CARRY } from '../config.js';
+import { addShotKick, addTrauma, screenToWorld } from '../core/camera.js';
 import {
   angleDiff, clamp, damp, hasLineOfSight, isCirclePathClear, lerpAngle,
   moveCircle, segmentAabbTime, segmentCircleTime, TAU,
@@ -16,7 +16,7 @@ import { flashHit, hitstop, knockBack, shotJuice, sparkImpact, updateRunDust } f
 import { flipLightSwitch, lightSwitchCandidate, shatterLight } from './lightingSystem.js';
 import { missionEnded, objectiveInReach, startObjectiveInteraction } from './missionSystem.js';
 import { disableCamera, sabotageCandidate, startSabotage } from './securitySystem.js';
-import { hitVip, liveVip } from './vipSystem.js';
+import { hitVip, killVip, liveVip } from './vipSystem.js';
 import { cornerPeek, playerCanSee } from './visibilitySystem.js';
 
 export const isLocked = player => player.focus >= AIM.lockThreshold;
@@ -83,6 +83,34 @@ export function resolveAim(world, input, view, aiming = false) {
   };
 }
 
+function slewVelocity(player, tx, ty, time, dt) {
+  if (player.rampTx !== tx || player.rampTy !== ty) {
+    player.rampTx = tx;
+    player.rampTy = ty;
+    player.rampSpan = 0;
+  }
+  const dx = tx - player.vx, dy = ty - player.vy;
+  const gap = Math.hypot(dx, dy);
+  if (gap <= 1e-9) {
+    player.vx = tx;
+    player.vy = ty;
+    player.rampSpan = Math.hypot(tx, ty);
+    return;
+  }
+  // Keep the ramp rate tied to the span of this change, not the shrinking remainder.
+  const span = Math.max(Math.hypot(tx, ty), Math.hypot(player.vx, player.vy), player.rampSpan ?? 0, 1e-6);
+  player.rampSpan = span;
+  const maxDelta = time > 0 ? span / time * dt : gap;
+  if (gap <= maxDelta) {
+    player.vx = tx;
+    player.vy = ty;
+    player.rampSpan = Math.hypot(tx, ty);
+    return;
+  }
+  player.vx += dx / gap * maxDelta;
+  player.vy += dy / gap * maxDelta;
+}
+
 function movePlayer(player, walls, movement, aiming, dt) {
   const { x, y, tilt, silent } = movement;
   const cap = Math.min(
@@ -91,11 +119,12 @@ function movePlayer(player, walls, movement, aiming, dt) {
     aiming ? MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale : Infinity,
     player.draggedBody ? BODY_DRAG.speed : Infinity,
   );
-  // Use lighter drag under input so the lower thrust can still reach the sprint cap.
-  const friction = Math.exp(-(tilt ? MOVEMENT.driveFriction : MOVEMENT.friction) * dt);
-  const thrust = MOVEMENT.acceleration * tilt * dt;
-  player.vx = (player.vx + x * thrust) * friction;
-  player.vy = (player.vy + y * thrust) * friction;
+  const step = Math.min(Math.max(dt, 0), LOOP.maxFrame);
+  const desired = tilt > 0 ? cap : 0;
+  const current = Math.hypot(player.vx, player.vy);
+  const reversing = tilt > 0 && player.vx * x + player.vy * y < -1e-6;
+  const ramp = tilt > 0 && (reversing || desired > current + 1e-6) ? MOVEMENT.accelTime : MOVEMENT.decelTime;
+  slewVelocity(player, tilt > 0 ? x * desired : 0, tilt > 0 ? y * desired : 0, ramp, step);
 
   const speed = Math.hypot(player.vx, player.vy);
   if (speed > cap) {
@@ -373,6 +402,36 @@ function updateLunge(world, dt) {
   }
 }
 
+export function updateKoStaggers(world, dt) {
+  const step = Math.max(dt, 0);
+  for (let i = world.guards.length - 1; i >= 0; i--) {
+    const guard = world.guards[i];
+    if (!(guard.koTimer > 0)) continue;
+    guard.koTimer = Math.max(0, guard.koTimer - step);
+    if (guard.koTimer > 0) continue;
+    const knock = guard.knockback;
+    const angle = guard.koAngle ?? guard.angle;
+    const body = leaveBody(world, i, true);
+    flashHit(body);
+    if (knock) body.knockback = knock;
+    else knockBack(body, angle);
+  }
+  const vip = world.vip;
+  if (vip?.koTimer > 0) {
+    vip.koTimer = Math.max(0, vip.koTimer - step);
+    if (vip.koTimer === 0) {
+      const knock = vip.knockback;
+      const angle = vip.koAngle ?? vip.angle ?? 0;
+      const body = killVip(world, vip, true);
+      if (body) {
+        flashHit(body);
+        if (knock) body.knockback = knock;
+        else knockBack(body, angle);
+      }
+    }
+  }
+}
+
 export function updatePlayer(world, controls, dt) {
   const { player } = world;
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
@@ -464,6 +523,7 @@ export function fireShot(world, angle, random = Math.random) {
   player.bloom = Math.min(WEAPON.maxBloom, player.bloom + profile.bloom);
   shotJuice(world, angle, shotAngle);
   addTrauma(camera, profile.trauma);
+  addShotKick(camera, angle, JUICE.shotKick * (player.suppressed ? 0.7 : 1));
   const sound = player.suppressed ? 'suppressed' : 'loud';
   emitSound(world, player.x, player.y, profile.sound, sound);
   world.audio?.playGunshot(player.suppressed);
@@ -563,10 +623,17 @@ function advanceBullet(world, bullet, walls, step, onTargetHit) {
     shatterLight(world, hit);
   } else if (kind === 'guard' && hit.shootable !== false) {
     const guard = hit;
-    if (bullet.lethal && withinDamageRange(guard)) {
-      const body = leaveBody(world, guards.indexOf(guard), true);
-      flashHit(body);
-      knockBack(body, direction);
+    if (guard.koTimer > 0) {
+      // Already staggering toward KO; the round still stops on the body.
+    } else if (bullet.lethal && withinDamageRange(guard)) {
+      flashHit(guard);
+      knockBack(guard, direction);
+      guard.koTimer = JUICE.koStagger;
+      guard.koAngle = direction;
+      guard.seesPlayer = false;
+      guard.lastPlayerSight = null;
+      guard.alarmRun = null;
+      guard.stun = 0;
     } else {
       knockBack(guard, direction);
       guard.stun = GUARD.grazeStun;

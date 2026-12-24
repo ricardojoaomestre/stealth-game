@@ -1,7 +1,8 @@
 import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
-import { AIM, BODY_DRAG, CQC, GUARD, JUICE } from '../config.js';
+import { AIM, BODY_DRAG, CQC, GUARD, JUICE, SOUND } from '../config.js';
 import { TAU } from '../core/math.js';
 import { drawVisionCone } from '../core/vision.js';
+import { isSoundPulse } from '../systems/acoustics.js';
 import { coinTrajectory } from '../systems/distractions.js';
 import { canTakedown } from '../systems/guardAI.js';
 import { drawLkpGhost } from '../systems/juiceSystem.js';
@@ -155,7 +156,7 @@ export function createTacticalOverlay(document, mobile) {
     drawSecurityCones(ctx, world, contains);
     for (const guard of guards) {
       if (!contains(guard)) continue;
-      const stunned = guard.stun > 0 || player.lunge?.guard === guard;
+      const stunned = guard.stun > 0 || guard.koTimer > 0 || player.lunge?.guard === guard;
       if (!stunned) {
         const [fill, outline] = guardVision[guard.state] ?? guardVision.PATROL;
         drawVisionCone(ctx, guard, walls, guardDetectionRange(guard, player),
@@ -169,10 +170,13 @@ export function createTacticalOverlay(document, mobile) {
     }
     for (const wave of world.ripples) {
       if (!contains(wave)) continue;
+      const pulse = isSoundPulse(wave);
       ctx.strokeStyle = wave.color;
-      ctx.globalAlpha = 0.8 * (1 - wave.radius / wave.maxRadius);
-      ctx.lineWidth = 2;
+      ctx.globalAlpha = (pulse ? 0.7 : 0.8) * (1 - wave.radius / wave.maxRadius);
+      ctx.lineWidth = pulse ? SOUND.pulseWidth : 2;
+      ctx.setLineDash(pulse ? [SOUND.pulseDash, SOUND.pulseGap] : []);
       ring(ctx, wave.x, wave.y, wave.radius);
+      ctx.setLineDash([]);
     }
     ctx.globalAlpha = 1;
     for (const body of bodies) {

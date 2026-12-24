@@ -4,7 +4,7 @@ import { hasLineOfSight, isCirclePathClear } from '../core/math.js';
 import {
   LEVEL_WALLS, PLAYER_RADIUS, STEP, doorwayCenterX, doorwayWalls, makeGuard, makePlayer, makeWorld,
 } from '../test/fixtures.js';
-import { tryTakedown, updateBullets, updateCqcCandidate, updatePlayer } from './playerSystem.js';
+import { tryTakedown, updateBullets, updateCqcCandidate, updateKoStaggers, updatePlayer } from './playerSystem.js';
 
 describe('updatePlayer doorway clearance', () => {
   it.each([-1, 1])('respects a doorway with %i px of clearance', clearance => {
@@ -70,6 +70,7 @@ describe('updateBullets virtual projectiles', () => {
     });
 
     updateBullets(world, 0.4);
+    updateKoStaggers(world, 1);
 
     expect(world.guards).toHaveLength(1);
     expect(world.guards[0]).toBe(far);

@@ -64,7 +64,7 @@ rAF frame
 
 1. Advance visual feedback. During hitstop, update camera shake and leave gameplay and queued input untouched.
 2. Drain `input` actions (`reset` reloads the level and returns). If the mission has ended, skip gameplay.
-3. `updatePlayer` → `updateEscort` → `updateLightSparks` → `updateBullets` → `updateKnockbacks` → `updateDistractions` → `updateSecurity` → `updateGuards` → `updateVip` → `updateDoors` → `updateCheckpoint` → `updateRipples` → `updateCqcCandidate`. A takedown or bullet impact that starts hitstop ends this step before later systems run.
+3. `updatePlayer` → `updateEscort` → `updateLightSparks` → `updateBullets` → `updateKnockbacks` → `updateKoStaggers` → `updateDistractions` → `updateSecurity` → `updateGuards` → `updateVip` → `updateDoors` → `updateCheckpoint` → `updateRipples` → `updateCqcCandidate`. A takedown or bullet impact that starts hitstop ends this step before later systems run.
 4. `updateCamera` (peek uses `solidObstacles`)
 5. `updateTutorial` then `updateMission` then `updateConcealment`
 6. On mission end: `levels.recordCompletion()`, refresh selector, `input.reset()`

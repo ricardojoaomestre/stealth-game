@@ -1,11 +1,11 @@
-import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LOOP, MOVEMENT } from './config.js';
+import { AIM, BODY_DRAG, CQC, GUARD, INPUT, JUICE, LOOP, MOVEMENT, SOUND } from './config.js';
 import { cameraView, resizeCamera, screenToWorld, updateCamera, updateCameraShake, worldToScreen } from './core/camera.js';
 import { createInput } from './core/input.js';
 import { TAU } from './core/math.js';
 import { drawVisionCone } from './core/vision.js';
 import { FACING_RING_SEGMENTS, FACING_RING_THICKNESS, facingRingRadius, facingRingStyle, facingRingTip } from './render/facingRing.js';
 import { drawScenarioActors } from './render/scenarioDraw.js';
-import { updateRipples } from './systems/acoustics.js';
+import { isSoundPulse, updateRipples } from './systems/acoustics.js';
 import { createAudioManager } from './systems/audioSystem.js';
 import { drawDistractions, throwCoin, updateDistractions } from './systems/distractions.js';
 import { updateCheckpoint } from './systems/checkpointSystem.js';
@@ -23,7 +23,7 @@ import {
 import { drawMission, drawMissionBearing, missionEnded, updateMission } from './systems/missionSystem.js';
 import {
   drawTargets, dropBody, fireShot, interactContext, isLocked, reload, resolveAim,
-  updateBullets, updateCqcCandidate, updatePlayer,
+  updateBullets, updateCqcCandidate, updateKoStaggers, updatePlayer,
 } from './systems/playerSystem.js';
 import {
   drawSecurityCones, drawSecurityDevices, facilityAlarmActive, guardVisionHalfArc, updateSecurity,
@@ -294,6 +294,7 @@ function tick(now, dt) {
     return;
   }
   updateKnockbacks(world, dt);
+  updateKoStaggers(world, dt);
   updateDistractions(world, dt);
   updateSecurity(world, dt);
   updateGuards(world, dt);
@@ -394,10 +395,11 @@ const guardConeColor = guard => guard.state === 'ALERT' ? '#ef444440' :
 
 function drawGuard(guard, world) {
   const stunned = guard.stun > 0 || world.player.lunge?.guard === guard;
+  const staggering = guard.koTimer > 0;
   const flashing = guard.hitFlashTimer > 0;
   const alert = guard.state === 'ALERT';
   const suspicious = guard.state === 'SUSPICIOUS';
-  const color = stunned ? '#c084fc' : alert ? '#ef4444' : suspicious ? '#fde047' : '#facc15';
+  const color = stunned ? '#c084fc' : staggering ? '#fecaca' : alert ? '#ef4444' : suspicious ? '#fde047' : '#facc15';
   ctx.save();
   ctx.translate(guard.x, guard.y);
   ctx.rotate(guard.angle);
@@ -423,7 +425,7 @@ function drawGuard(guard, world) {
   }
   ctx.restore();
 
-  if (!stunned && (alert || guard.suspicion > 0)) {
+  if (!stunned && !staggering && (alert || guard.suspicion > 0)) {
     ctx.save();
     ctx.translate(guard.x, guard.y - GUARD.radius - 11);
     ctx.font = '800 15px system-ui, sans-serif';
@@ -639,7 +641,7 @@ function drawFlatWorld(options, aim) {
   drawFloorJuice(ctx, juice, motion.matches, contains);
   drawSecurityCones(ctx, world, contains);
   for (const guard of visibleGuards) {
-    if (guard.stun === 0 && player.lunge?.guard !== guard) {
+    if (guard.stun === 0 && !(guard.koTimer > 0) && player.lunge?.guard !== guard) {
       drawVisionCone(ctx, guard, obstacles, guardDetectionRange(guard, player),
         guardVisionHalfArc(world, guard, player), guardConeColor(guard));
     }
@@ -651,8 +653,11 @@ function drawFlatWorld(options, aim) {
   }
   for (const wave of ripples) {
     if (!contains(wave)) continue;
-    ctx.globalAlpha = (1 - wave.radius / wave.maxRadius) * 0.8;
-    ring(wave.x, wave.y, wave.radius, wave.color, 2);
+    const pulse = isSoundPulse(wave);
+    ctx.globalAlpha = (1 - wave.radius / wave.maxRadius) * (pulse ? 0.7 : 0.8);
+    ctx.setLineDash(pulse ? [SOUND.pulseDash, SOUND.pulseGap] : []);
+    ring(wave.x, wave.y, wave.radius, wave.color, pulse ? SOUND.pulseWidth : 2);
+    ctx.setLineDash([]);
   }
   ctx.globalAlpha = 1;
   if (aiming && !cqcCandidate && !player.lunge) drawPlayerAim(player);
@@ -669,7 +674,20 @@ function drawFlatWorld(options, aim) {
     drawLockBrackets(target, 44 - player.focus * 24, isLocked(player));
   }
   for (const bullet of bullets) {
-    if (contains(bullet)) ring(bullet.x, bullet.y, bullet.lethal ? 3.5 : 2.5, null, 0, '#fef08a');
+    if (!contains(bullet)) continue;
+    const speed = Math.hypot(bullet.vx, bullet.vy) || 1;
+    const trail = JUICE.tracerLength * (bullet.lethal ? 1 : 0.72);
+    ctx.save();
+    ctx.strokeStyle = '#fef08a';
+    ctx.globalAlpha = 0.82;
+    ctx.lineWidth = bullet.lethal ? 1.6 : 1.15;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bullet.x - bullet.vx / speed * trail, bullet.y - bullet.vy / speed * trail);
+    ctx.lineTo(bullet.x, bullet.y);
+    ctx.stroke();
+    ctx.restore();
+    ring(bullet.x, bullet.y, bullet.lethal ? 2.2 : 1.6, null, 0, '#fff7d6');
   }
   drawImpactJuice(ctx, juice);
   if (!missionEnded(mission)) drawDistractions(ctx, world, aim, view, contains);

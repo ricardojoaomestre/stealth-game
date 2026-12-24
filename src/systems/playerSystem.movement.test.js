@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOVEMENT, SOUND } from '../config.js';
+import { LOOP, MOVEMENT, SOUND } from '../config.js';
 import { makeGuard, makeWorld, STEP } from '../test/fixtures.js';
 import { footstepRadius, updateFootsteps } from './acoustics.js';
 import { updatePlayer } from './playerSystem.js';
@@ -14,26 +14,37 @@ function step(world, movement, aiming = false) {
 
 describe('tactical movement', () => {
   it.each([
-    ['keyboard run', diagonal, false, 175],
+    ['keyboard run', diagonal, false, MOVEMENT.maxRunSpeed],
     ['silent walk', { ...diagonal, silent: true }, false, MOVEMENT.silentWalkCap],
     ['aim walk', diagonal, true, MOVEMENT.silentWalkCap * MOVEMENT.aimWalkScale],
-    ['partial touch tilt', { ...east, tilt: 0.5 }, false, 87.5],
-  ])('matches the open-floor acceleration and release for %s', (_, movement, aiming, cap) => {
+    ['partial touch tilt', { ...east, tilt: 0.5 }, false, MOVEMENT.maxRunSpeed * 0.5],
+  ])('ramps open-floor speed over the configured accel and decel windows for %s', (_, movement, aiming, cap) => {
     const world = makeWorld();
     const { player } = world;
-    let speed = 0;
-    let distance = 0;
-    for (let i = 0; i < 180; i++) {
-      const active = i < 120;
-      const drag = Math.exp(-(active ? 7 : 15) * STEP);
-      step(world, active ? movement : idle, aiming);
-      speed = Math.min(cap, (speed + (active ? 1300 * movement.tilt * STEP : 0)) * drag);
-      distance += speed * STEP;
-      expect(player.speed).toBeCloseTo(speed, 8);
-      expect(player.x).toBeCloseTo(distance * movement.x, 8);
-      expect(player.y).toBeCloseTo(distance * movement.y, 8);
-      if (i === 119) expect(player.speed).toBeCloseTo(cap, 8);
+    const accelSteps = Math.ceil(MOVEMENT.accelTime / STEP);
+    const decelSteps = Math.ceil(MOVEMENT.decelTime / STEP);
+    for (let i = 0; i < accelSteps; i++) step(world, movement, aiming);
+    expect(player.speed).toBeCloseTo(cap, 8);
+    expect(Math.hypot(player.x, player.y)).toBeGreaterThan(0);
+    if (movement.y) {
+      expect(player.x / player.y).toBeCloseTo(movement.x / movement.y, 8);
+      expect(Math.hypot(player.vx, player.vy)).toBeCloseTo(player.speed, 8);
     }
+    for (let i = 0; i < decelSteps; i++) step(world, idle, aiming);
+    expect(player.speed).toBeCloseTo(0, 8);
+    expect(player.vx).toBeCloseTo(0, 8);
+    expect(player.vy).toBeCloseTo(0, 8);
+  });
+
+  it('clamps a long movement step so acceleration cannot skip the ramp', () => {
+    const world = makeWorld();
+    step(world, east);
+    const afterOne = world.player.speed;
+    const long = makeWorld();
+    updatePlayer(long, { movement: east, aiming: false, aim: { kind: 'auto' } }, 1);
+    expect(long.player.speed).toBeLessThan(MOVEMENT.maxRunSpeed);
+    expect(long.player.speed).toBeCloseTo(MOVEMENT.maxRunSpeed * (LOOP.maxFrame / MOVEMENT.accelTime), 5);
+    expect(afterOne).toBeLessThan(MOVEMENT.maxRunSpeed);
   });
 
   it('retains momentum when reversing direction', () => {
@@ -41,8 +52,8 @@ describe('tactical movement', () => {
     for (let i = 0; i < 60; i++) step(world, east);
     const before = world.player.vx;
     step(world, { ...east, x: -1 });
-    expect(world.player.vx).toBeCloseTo((before - 1300 * STEP) * Math.exp(-7 * STEP), 8);
     expect(world.player.vx).toBeGreaterThan(0);
+    expect(world.player.vx).toBeLessThan(before);
   });
 
   it('keeps walking below the noise threshold and switches between audible running and silent walking', () => {
@@ -55,10 +66,13 @@ describe('tactical movement', () => {
 
     for (let i = 0; i < 120; i++) step(world, east);
     expect(world.player.speed).toBe(MOVEMENT.maxRunSpeed);
+    expect(MOVEMENT.maxRunSpeed / MOVEMENT.silentWalkCap).toBeCloseTo(MOVEMENT.sprintScale, 8);
     expect(world.ripples.length).toBeGreaterThan(0);
+    expect(world.ripples[0].kind).toBe('step');
     world.ripples.length = 0;
     step(world, walk);
     expect(world.player.speed).toBe(MOVEMENT.defaultWalkSpeed);
+    expect(footstepRadius(world.player)).toBe(0);
     expect(world.ripples).toHaveLength(0);
   });
 

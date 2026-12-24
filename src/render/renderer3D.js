@@ -4,7 +4,6 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GUARD_FOOTSTEP } from '../config.js';
-import { footstepRadius } from '../systems/acoustics.js';
 import { isObjectiveAvailable } from '../systems/missionSystem.js';
 import { createEntities3D } from './entities3D.js';
 import { createGlowTexture } from './proceduralTextures.js';
@@ -31,26 +30,8 @@ function createFootstepFeedback(scene) {
     return mesh;
   }
 
-  const noiseRing = makeRing(groundRing(0.978, 1, 96), 0xffc857);
   const echoPool = [];
-  let previousWorld, loudSince;
-  return function sync(world, { now, contains, reducedMotion }) {
-    if (previousWorld !== world) {
-      previousWorld = world;
-      loudSince = undefined;
-    }
-    const radius = footstepRadius(world.player);
-    noiseRing.visible = radius > 0;
-    if (noiseRing.visible) {
-      loudSince ??= now;
-      placeOnGround(noiseRing, world.player, groundHeight);
-      noiseRing.scale.setScalar(radius * UNIT);
-      noiseRing.material.opacity = reducedMotion ? 0.52 : 0.14 + 0.38 * Math.min(1, (now - loudSince) / 90);
-    } else {
-      loudSince = undefined;
-      noiseRing.material.opacity = 0;
-    }
-
+  return function sync(world, { contains, reducedMotion }) {
     let active = 0;
     for (const echo of world.guardFootsteps ?? []) {
       if (contains(echo.guard)) continue; // Includes sight gained by peeking.

@@ -131,7 +131,7 @@ export function updateHumanoidAnimation(rig, state, dt) {
     vx = 0, vy = 0, speed = Math.hypot(vx, vy),
     runBlend = (speed - MOVEMENT.silentWalkCap) / (MOVEMENT.maxRunSpeed - MOVEMENT.silentWalkCap), isAiming, shot,
     isPeeking, peekSide = 0, peekForward = 0, isDead, unconscious, isBeingDragged,
-    isInShadow, aiState, isStunned, isHit, takedown = 0, reducedMotion,
+    isInShadow, aiState, isStunned, staggering, isHit, takedown = 0, reducedMotion,
   } = state;
   const fallen = isDead || unconscious;
   const moving = !fallen && !isPeeking && !takedown && !isStunned && !reducedMotion && speed > 8;
@@ -187,7 +187,7 @@ export function updateHumanoidAnimation(rig, state, dt) {
 
   rig.chest.material = isHit ? hitMaterial : rig.fabric;
   rig.helmet.material = isHit ? hitMaterial : rig.vest;
-  rig.signal.emissive.set(fallen ? rig.accent : isStunned ? 0xc084fc : guardAccents[aiState] ?? rig.accent);
+  rig.signal.emissive.set(fallen ? rig.accent : staggering ? 0xfecaca : isStunned ? 0xc084fc : guardAccents[aiState] ?? rig.accent);
   const litAccent = rig.role === 'guard' ? 1.7 : rig.civilian ? 1.55 : isInShadow ? 0.18 : 2.8;
   rig.signal.emissiveIntensity = ease(rig.signal.emissiveIntensity,
     fallen ? (isInShadow ? 0.06 : 0.23) : litAccent);

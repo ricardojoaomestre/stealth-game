@@ -8,7 +8,7 @@ import { createDoors, updateDoors } from './doorSystem.js';
 import { updateEscort } from './escortSystem.js';
 import { updateGuards } from './guardAI.js';
 import { createMission, updateMission } from './missionSystem.js';
-import { contextualActions, dropWeapon, fireShot, interactContext, reload, takeWeapon, updateBullets } from './playerSystem.js';
+import { contextualActions, dropWeapon, fireShot, interactContext, reload, takeWeapon, updateBullets, updateKoStaggers } from './playerSystem.js';
 import { createSecurity, facilityAlarmActive, raiseFacilityAlarm, updateSecurity } from './securitySystem.js';
 import { updateVip } from './vipSystem.js';
 
@@ -223,6 +223,9 @@ describe('VIP', () => {
     });
     expect(fireShot(killWorld, 0, () => 0.5)).toBe('suppressed');
     updateBullets(killWorld, 0.2);
+    expect(target.koTimer).toBeGreaterThan(0);
+    expect(target.state).not.toBe('dead');
+    updateKoStaggers(killWorld, 1);
     expect(target.state).toBe('dead');
     expect(killWorld.bodies).toHaveLength(1);
     expect(killWorld.mission.metrics.kills).toBe(1);

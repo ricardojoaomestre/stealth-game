@@ -7,7 +7,7 @@ import {
   movementObstacles, solidObstacles, updateDoors,
 } from './doorSystem.js';
 import { updateGuards } from './guardAI.js';
-import { fireShot, updateBullets, updatePlayer } from './playerSystem.js';
+import { fireShot, updateBullets, updateKoStaggers, updatePlayer } from './playerSystem.js';
 import { createSecurity, updateSecurity } from './securitySystem.js';
 import { createVisibility } from './visibilitySystem.js';
 
@@ -57,6 +57,7 @@ describe('interactive doors', () => {
     Object.assign(player, { fireCooldown: 0, focus: 1 });
     fireShot(world, 0, () => 0.5);
     updateBullets(world, 0.3);
+    updateKoStaggers(world, 1);
     expect(world.guards).toHaveLength(0);
     for (let i = 0; i < 90; i++) {
       updatePlayer(world, walking, STEP);
@@ -341,6 +342,7 @@ describe('interactive doors', () => {
     const world = makeWorld({ doors: [door], player, guards: [guard] });
     fireShot(world, Math.PI, () => 0.5);
     updateBullets(world, 0.1);
+    updateKoStaggers(world, 1);
     expect(world.keycards).toEqual([{ x: 46, y: 0, color: 'RED' }]);
     world.keycards[0].x = 13;
     player.x = -16;

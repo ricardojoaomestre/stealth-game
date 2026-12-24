@@ -1,4 +1,4 @@
-import { CQC, GUARD, VIP } from '../config.js';
+import { CQC, GUARD, JUICE, VIP } from '../config.js';
 import { damp, lerpAngle, moveCircle } from '../core/math.js';
 import { visionSample } from '../core/vision.js';
 import { clearGuardDoorway, guardObstacles, movementObstacles, solidObstacles } from './doorSystem.js';
@@ -65,7 +65,7 @@ function fleeVip(world, vip, dt) {
     vip.route = guardRoute(vip, goal, walls);
     vip.routeGoal = { x: goal.x, y: goal.y };
   }
-  walkVip(world, vip, vip.route, GUARD.pursuitSpeed, dt);
+  walkVip(world, vip, vip.route, VIP.fleeSpeed, dt);
   if (distance(vip, goal) <= VIP.escapeReach && world.mission && !missionEnded(world.mission)) {
     compromiseMission(world.mission, 'vip');
   }
@@ -83,13 +83,15 @@ export function killVip(world, vip = liveVip(world), lethal = true) {
 }
 
 export function hitVip(world, vip, bullet, direction, origin, withinDamageRange) {
+  if (vip.koTimer > 0) return;
   const close = Math.hypot(vip.x - origin.x, vip.y - origin.y) <= CQC.reach;
   if ((bullet.lethal || close) && withinDamageRange) {
-    const body = killVip(world, vip, true);
-    if (body) {
-      flashHit(body);
-      knockBack(body, direction);
-    }
+    flashHit(vip);
+    knockBack(vip, direction);
+    vip.koTimer = JUICE.koStagger;
+    vip.koAngle = direction;
+    vip.seesPlayer = false;
+    vip.vx = vip.vy = vip.speed = 0;
     return;
   }
   knockBack(vip, direction);
@@ -100,6 +102,7 @@ export function hitVip(world, vip, bullet, direction, origin, withinDamageRange)
 export function updateVip(world, dt) {
   const vip = liveVip(world);
   if (!vip || (world.mission && missionEnded(world.mission))) return;
+  if (vip.koTimer > 0) return;
   vip.seesPlayer = vipSeesPlayer(world, vip);
   if (vip.state !== 'flee' && (vip.seesPlayer || facilityAlarmActive(world))) vip.state = 'flee';
   if (vip.state === 'flee') fleeVip(world, vip, dt);

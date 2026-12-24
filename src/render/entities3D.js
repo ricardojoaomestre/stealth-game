@@ -453,10 +453,11 @@ export function createEntities3D(scene, glowMap) {
       placeActor(rig, guard);
       const speed = guard.pace;
       const isStunned = guard.stun > 0 || player.lunge?.guard === guard;
+      const staggering = guard.koTimer > 0;
       updateHumanoidAnimation(rig, {
         speed, runBlend: (speed - GUARD.patrolSpeed) / (GUARD.pursuitSpeed - GUARD.patrolSpeed),
-        isStunned, aiState: guard.state, isHit: guard.hitFlashTimer > 0,
-        isAiming: !isStunned && guard.state === 'ALERT' && speed < 8, reducedMotion,
+        isStunned: isStunned || staggering, staggering, aiState: guard.state, isHit: guard.hitFlashTimer > 0,
+        isAiming: !isStunned && !staggering && guard.state === 'ALERT' && speed < 8, reducedMotion,
       }, dt);
     }
     for (const body of world.bodies ?? []) {
@@ -534,7 +535,7 @@ export function createEntities3D(scene, glowMap) {
       const { node } = bullets.take();
       placeOnGround(node, bullet, 0.235);
       node.rotation.y = yawFromHeading(Math.atan2(bullet.vy, bullet.vx));
-      node.scale.set(bullet.lethal ? 0.24 : 0.16, 0.05, 0.055);
+      node.scale.set((bullet.lethal ? JUICE.tracerLength : JUICE.tracerLength * 0.72) * UNIT, 0.035, 0.03);
     }
     for (let i = 0; i < juice.sparks.length; i++) {
       const spark = juice.sparks[i];
